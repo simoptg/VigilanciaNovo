@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestão de Vigilâncias - Escola Secundária D. João II</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand-lockup">
+      <div class="school-logo-fallback" aria-hidden="true">🏫</div>
+      <img class="school-logo" src="logo-escola.png" alt="Logotipo da escola" hidden onload="this.hidden = false; this.previousElementSibling.hidden = true;" onerror="this.hidden = true;">
+      <div class="brand-copy">
+        <h1>Gestão de Vigilâncias — Exames Nacionais</h1>
+        <p class="subtitle">Escola Secundária D. João II</p>
+      </div>
+    </div>
+  </header>
+
+  <nav>
+    <button class="nav-btn active" data-tab="dashboard">📊 Dashboard</button>
+    <button class="nav-btn" data-tab="professores">👩‍🏫 Professores</button>
+    <button class="nav-btn" data-tab="cargos">🏷️ Cargos</button>
+    <button class="nav-btn" data-tab="exames">📝 Exames</button>
+    <button class="nav-btn" data-tab="salas">🚪 Salas</button>
+    <button class="nav-btn" data-tab="atribuicao">🔗 Atribuir Salas</button>
+    <button class="nav-btn" data-tab="vigilancias">🛡️ Vigilâncias</button>
+    <button class="nav-btn" data-tab="listagens">🖨️ Listagens</button>
+  </nav>
+
+  <main>
+    <!-- ==================== DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab active">
+      <h2>📊 Dashboard</h2>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <h3>Professores</h3>
+          <p id="stat-professores">0</p>
+        </div>
+        <div class="stat-card">
+          <h3>Exames</h3>
+          <p id="stat-exames">0</p>
+        </div>
+        <div class="stat-card">
+          <h3>Salas</h3>
+          <p id="stat-salas">0</p>
+        </div>
+        <div class="stat-card">
+          <h3>Vigilâncias</h3>
+          <p id="stat-vigilancias">0</p>
+        </div>
+      </div>
+      <div class="card dashboard-alerts">
+        <div class="card-header">
+          <h3>⚠️ Erros e conflitos</h3>
+          <button id="btn-limpar-alertas" class="btn-secondary btn-small" type="button">Limpar</button>
+        </div>
+        <div id="lista-alertas-dashboard" class="dashboard-alerts-lista" aria-live="polite">
+          <p class="dashboard-alerts-vazio">Não existem erros ou conflitos registados.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PROFESSORES ==================== -->
+    <section id="tab-professores" class="tab">
+      <h2>👩‍🏫 Professores</h2>
+
+      <div class="card">
+        <h3>Adicionar Professor</h3>
+        <p class="hint">Insira manualmente um professor.</p>
+        <form id="form-professor" class="form-grid">
+          <div class="form-group">
+            <label for="professor-nome">Nome</label>
+            <input type="text" id="professor-nome" placeholder="Ex: Maria Silva" required>
+          </div>
+          <div class="form-group">
+            <label for="professor-grupo">Nº Grupo Disciplinar</label>
+            <input type="number" id="professor-grupo" placeholder="Ex: 500" required>
+          </div>
+          <div class="form-group">
+            <label for="professor-disciplina">Disciplina</label>
+            <input type="text" id="professor-disciplina" placeholder="Ex: Matemática A" required>
+          </div>
+          <div class="form-group">
+            <label for="professor-cargo">Cargo</label>
+            <select id="professor-cargo">
+              <option value="">Sem cargo</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="professor-email">Email</label>
+            <input type="email" id="professor-email" placeholder="Ex: maria@escola.pt">
+          </div>
+          <div class="form-group">
+            <button type="submit" class="btn-primary">➕ Adicionar Professor</button>
+          </div>
+        </form>
+        <div id="resultado-professor" class="resultado"></div>
+      </div>
+
+      <div class="card">
+        <h3>Importar Professores (Excel)</h3>
+        <p class="hint">O ficheiro deve conter as colunas <strong>Nome</strong>, <strong>Número do Grupo</strong> e <strong>Disciplina</strong>. As colunas <strong>Cargo</strong> e <strong>Email</strong> são opcionais.</p>
+        <form id="form-importar">
+          <input type="file" id="ficheiro-excel" accept=".xlsx,.xls" required>
+          <button type="submit" class="btn-primary">📥 Importar</button>
+        </form>
+        <div id="resultado-importacao" class="resultado"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Lista de Professores</h3>
+          <button id="btn-apagar-professores" class="btn-danger">🗑️ Apagar Todos</button>
+        </div>
+        <div class="professores-pesquisa">
+          <label for="pesquisa-professores">Pesquisar professor</label>
+          <input type="search" id="pesquisa-professores" placeholder="Nome, grupo, disciplina, cargo ou email" autocomplete="off">
+        </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="nome">Nome <span class="sort-indicator"></span></th>
+                <th class="sortable" data-sort="numero_grupo">Nº Grupo <span class="sort-indicator"></span></th>
+                <th class="sortable" data-sort="disciplina">Disciplina <span class="sort-indicator"></span></th>
+                <th>Cargo</th>
+                <th>Email</th>
+                <th>Disponível</th>
+                <th>Indisponibilidades</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-professores"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CARGOS ==================== -->
+    <section id="tab-cargos" class="tab">
+      <h2>🏷️ Cargos</h2>
+
+      <div class="card">
+        <h3>Adicionar Cargo</h3>
+        <p class="hint">Defina o nome e a ordem numérica do cargo. A lista é ordenada por ordem crescente.</p>
+        <form id="form-cargo" class="form-grid">
+          <div class="form-group">
+            <label for="cargo-nome">Nome do Cargo</label>
+            <input type="text" id="cargo-nome" placeholder="Ex: Diretor" required>
+          </div>
+          <div class="form-group">
+            <label for="cargo-ordem">Ordem Numérica</label>
+            <input type="number" id="cargo-ordem" min="1" placeholder="Ex: 1" required>
+          </div>
+          <div class="form-group">
+            <button type="submit" class="btn-primary">➕ Adicionar Cargo</button>
+          </div>
+        </form>
+        <div id="resultado-cargo" class="resultado"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Lista de Cargos</h3>
+        </div>
+        <p class="hint">Arraste os cargos para alterar a ordem.</p>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Cargo</th>
+                <th>Ordem</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-cargos"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== EXAMES ==================== -->
+    <section id="tab-exames" class="tab">
+      <h2>📝 Exames Nacionais</h2>
+
+      <div class="card">
+        <h3>Novo Exame</h3>
+        <form id="form-exame" class="form-grid">
+          <div class="form-group">
+            <label for="exame-codigo">Código</label>
+            <input type="text" id="exame-codigo" placeholder="Ex: 635" required>
+          </div>
+          <div class="form-group">
+            <label for="exame-disciplina">Disciplina</label>
+            <input type="text" id="exame-disciplina" placeholder="Ex: Matemática A" required>
+          </div>
+          <div class="form-group">
+            <label for="exame-grupo">Nº Grupo Disciplinar</label>
+            <input type="number" id="exame-grupo" placeholder="Ex: 500" required>
+          </div>
+          <div class="form-group">
+            <label for="exame-fase">Fase</label>
+            <select id="exame-fase" required>
+              <option value="1">1ª Fase</option>
+              <option value="2">2ª Fase</option>
+            </select>
+          </div>
+          <div class="form-group opcoes-especiais">
+            <label>Opções</label>
+            <div class="grupo-checkboxes">
+              <label title="Educação Especial"><input type="checkbox" id="exame-ee"> EE</label>
+              <label title="Sala à Parte"><input type="checkbox" id="exame-sp"> SP</label>
+              <label title="Nível de Escola"><input type="checkbox" id="exame-ne"> NE</label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="exame-data">Data</label>
+            <input type="date" id="exame-data" required>
+          </div>
+          <div class="form-group">
+            <label for="exame-hora-inicio">Hora de Início</label>
+            <input type="time" id="exame-hora-inicio" required>
+          </div>
+          <div class="form-group">
+            <label for="exame-hora-fim">Hora de Fim (facultativa)</label>
+            <input type="time" id="exame-hora-fim">
+          </div>
+          <div class="form-group">
+            <button type="submit" class="btn-primary">➕ Adicionar Exame</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Lista de Exames</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Disciplina</th>
+                <th>Nº Grupo</th>
+                <th>Fase</th>
+                <th title="Educação Especial">EE</th>
+                <th title="Sala à Parte">SP</th>
+                <th title="Nível de Escola">NE</th>
+                <th>Data</th>
+                <th>Hora Início</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-exames"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SALAS ==================== -->
+    <section id="tab-salas" class="tab">
+      <h2>🚪 Salas de Exame</h2>
+
+      <div class="card">
+        <h3>Nova Sala</h3>
+        <form id="form-sala" class="form-grid">
+          <div class="form-group">
+            <label for="sala-nome">Nome da Sala</label>
+            <input type="text" id="sala-nome" placeholder="Ex: Sala A1" required>
+          </div>
+          <div class="form-group">
+            <label for="sala-capacidade">Capacidade</label>
+            <input type="number" id="sala-capacidade" placeholder="Ex: 24" min="1" required>
+          </div>
+          <div class="form-group">
+            <button type="submit" class="btn-primary">➕ Adicionar Sala</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Lista de Salas</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Nome</th>
+                <th>Capacidade</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-salas"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ATRIBUIÇÃO DE SALAS ==================== -->
+    <section id="tab-atribuicao" class="tab">
+      <h2>🔗 Atribuição de Salas a Exames</h2>
+
+      <div class="card">
+        <h3>Selecionar Exame</h3>
+        <div class="form-group">
+          <select id="select-exame-atribuicao">
+            <option value="">— Selecionar exame —</option>
+          </select>
+        </div>
+        <div id="resumo-exame-atribuicao" class="assignment-exam-summary" hidden></div>
+      </div>
+
+      <div id="atribuicao-conteudo" style="display:none;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Salas disponíveis</h3>
+              <p class="hint">Selecione uma ou várias salas e atribua-as de uma vez.</p>
+            </div>
+            <span id="contador-salas-disponiveis" class="assignment-count">0 disponíveis</span>
+          </div>
+          <div id="lista-salas-disponiveis" class="room-selection-list"></div>
+          <div class="assignment-toolbar">
+            <button type="button" id="btn-selecionar-todas-salas" class="btn-secondary btn-small">Selecionar todas</button>
+            <button type="button" id="btn-atribuir-salas-selecionadas" class="btn-primary" disabled>🔗 Atribuir selecionadas</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Salas atribuídas</h3>
+            <span id="contador-salas-atribuidas" class="assignment-count">0 salas</span>
+          </div>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Sala</th>
+                  <th>Capacidade</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tabela-salas-atribuidas"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== LISTAGENS ==================== -->
+    <section id="tab-listagens" class="tab">
+      <div class="print-toolbar">
+        <div>
+          <h2>🖨️ Listagens para assinatura</h2>
+          <p class="hint">Escolha um dia para consultar e imprimir as folhas de vigilantes e suplentes.</p>
+        </div>
+        <div class="print-controls">
+          <label for="listagem-data">Dia</label>
+          <select id="listagem-data">
+            <option value="">Selecione um dia</option>
+          </select>
+          <label for="listagem-professor">Docente</label>
+          <select id="listagem-professor">
+            <option value="">Todos os docentes</option>
+          </select>
+          <button type="button" id="btn-carregar-listagem" class="btn-primary">🔎 Consultar</button>
+          <button type="button" id="btn-imprimir-listagem" class="btn-secondary" disabled>🖨️ Imprimir / Guardar PDF</button>
+        </div>
+      </div>
+      <div class="listagem-tabs" role="tablist">
+        <button type="button" class="listagem-tab active" data-listagem-view="assinaturas">📝 Serviço de vigilâncias</button>
+        <button type="button" class="listagem-tab" data-listagem-view="estatisticas">📊 Estatísticas por docente</button>
+      </div>
+      <div id="resultado-listagem" class="resultado"></div>
+      <div id="conteudo-listagem" class="print-document" hidden>
+        <div class="listagem-cabecalho">
+          <img class="listagem-logo" src="logo-escola.png" alt="Logotipo da escola" hidden onload="this.hidden = false; this.nextElementSibling.hidden = true;" onerror="this.hidden = true;">
+          <div class="listagem-logo-fallback" aria-hidden="true">🏫</div>
+          <h1>Escola Secundária D. João II</h1>
+          <h2>Serviço de vigilâncias</h2>
+          <p id="listagem-data-titulo"></p>
+        </div>
+        <section class="listagem-folha listagem-view-assinaturas">
+          <h2>Vigilantes</h2>
+          <div class="table-container"><table><thead><tr><th>Exame</th><th>Horário</th><th>Sala</th><th>Professor</th><th>Assinatura</th></tr></thead><tbody id="tabela-listagem-vigilantes"></tbody></table></div>
+        </section>
+        <section class="listagem-folha listagem-folha-suplentes listagem-view-assinaturas">
+          <h2>Suplentes</h2>
+          <div class="table-container"><table><thead><tr><th>Exame</th><th>Horário</th><th>Sala</th><th>Professor</th><th>Assinatura</th></tr></thead><tbody id="tabela-listagem-suplentes"></tbody></table></div>
+        </section>
+        <section class="listagem-folha listagem-view-estatisticas" hidden>
+          <h2>Resumo estatístico</h2>
+          <div id="cartoes-estatisticas-listagem" class="stats-grid stats-grid-listagem"></div>
+          <h2>Vigilâncias realizadas por docente</h2>
+          <div class="table-container"><table><thead><tr><th>Professor</th><th>Total</th><th>Vigilante</th><th>Suplente</th></tr></thead><tbody id="tabela-estatisticas-docentes"></tbody></table></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ==================== VIGILÂNCIAS ==================== -->
+    <section id="tab-vigilancias" class="tab">
+      <h2>🛡️ Distribuição de Vigilâncias</h2>
+
+      <div class="card">
+        <h3>Selecionar Exame</h3>
+        <div class="form-group">
+          <select id="select-exame-vigilancias">
+            <option value="">— Selecionar exame —</option>
+          </select>
+        </div>
+        <div id="resumo-exame-vigilancias" class="assignment-exam-summary" hidden></div>
+      </div>
+
+      <div id="vigilancias-conteudo" style="display:none;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Distribuição automática</h3>
+              <p class="hint">Preenche apenas as funções em falta e preserva as atribuições existentes.</p>
+            </div>
+            <div>
+              <button id="btn-distribuir" class="btn-primary">🔄 Distribuir</button>
+              <button id="btn-apagar-vigilancias" class="btn-danger">🗑️ Limpar</button>
+            </div>
+          </div>
+          <div id="resumo-vigilancias" class="vigilancia-progress"></div>
+          <div id="resultado-distribuicao" class="resultado"></div>
+        </div>
+
+        <div class="card">
+          <h3>Atribuição manual</h3>
+          <p class="hint">Escolha uma sala, uma função livre e um professor disponível. As regras de conflito são verificadas ao guardar.</p>
+          <form id="form-vigilancia-manual" class="form-grid">
+            <div class="form-group">
+              <label for="select-sala-vigilancia">Sala de Exame</label>
+              <select id="select-sala-vigilancia">
+                <option value="">— Selecionar sala —</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="select-professor-vigilancia">Professor</label>
+              <select id="select-professor-vigilancia">
+                <option value="">— Selecionar professor —</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="select-tipo-vigilancia">Função</label>
+              <select id="select-tipo-vigilancia">
+                <option value="vigilante_1">Vigilante 1</option>
+                <option value="vigilante_2">Vigilante 2</option>
+                <option value="suplente">Suplente</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <button type="submit" class="btn-primary">➕ Atribuir</button>
+            </div>
+          </form>
+          <div id="resultado-vigilancia-manual" class="resultado"></div>
+        </div>
+
+        <div class="card">
+          <h3>Vigilâncias Atribuídas</h3>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Sala</th>
+                  <th>Tipo</th>
+                  <th>Professor</th>
+                  <th>Nº Grupo</th>
+                  <th>Disciplina</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tabela-vigilancias"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL EDITAR EXAME ==================== -->
+  <div id="modal-editar-exame" class="modal">
+    <div class="modal-content">
+      <span class="modal-close" onclick="fecharModalEditarExame()">&times;</span>
+      <h3>✏️ Editar Exame</h3>
+      <form id="form-editar-exame" class="form-grid">
+        <div class="form-group"><label for="editar-exame-codigo">Código</label><input type="text" id="editar-exame-codigo" required></div>
+        <div class="form-group"><label for="editar-exame-disciplina">Disciplina</label><input type="text" id="editar-exame-disciplina" required></div>
+        <div class="form-group"><label for="editar-exame-grupo">Nº Grupo Disciplinar</label><input type="number" id="editar-exame-grupo" required></div>
+        <div class="form-group"><label for="editar-exame-fase">Fase</label><select id="editar-exame-fase"><option value="1">1ª Fase</option><option value="2">2ª Fase</option></select></div>
+        <div class="form-group opcoes-especiais"><label>Opções</label><div class="grupo-checkboxes"><label title="Educação Especial"><input type="checkbox" id="editar-exame-ee"> EE</label><label title="Sala à Parte"><input type="checkbox" id="editar-exame-sp"> SP</label><label title="Nível de Escola"><input type="checkbox" id="editar-exame-ne"> NE</label></div></div>
+        <div class="form-group"><label for="editar-exame-data">Data</label><input type="date" id="editar-exame-data" required></div>
+        <div class="form-group"><label for="editar-exame-hora-inicio">Hora de Início</label><input type="time" id="editar-exame-hora-inicio" required></div>
+        <div class="form-group"><label for="editar-exame-hora-fim">Hora de Fim (facultativa)</label><input type="time" id="editar-exame-hora-fim"></div>
+        <div class="form-group"><button type="submit" class="btn-primary">💾 Guardar Alterações</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL EDITAR PROFESSOR ==================== -->
+  <div id="modal-editar-professor" class="modal">
+    <div class="modal-content">
+      <span class="modal-close" onclick="fecharModalEditarProfessor()">&times;</span>
+      <h3>✏️ Editar Professor</h3>
+      <form id="form-editar-professor" class="form-grid">
+        <div class="form-group">
+          <label for="editar-professor-nome">Nome</label>
+          <input type="text" id="editar-professor-nome" required>
+        </div>
+        <div class="form-group">
+          <label for="editar-professor-grupo">Nº Grupo Disciplinar</label>
+          <input type="number" id="editar-professor-grupo" required>
+        </div>
+        <div class="form-group">
+          <label for="editar-professor-disciplina">Disciplina</label>
+          <input type="text" id="editar-professor-disciplina" required>
+        </div>
+        <div class="form-group">
+          <label for="editar-professor-cargo">Cargo</label>
+          <select id="editar-professor-cargo">
+            <option value="">Sem cargo</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="editar-professor-email">Email</label>
+          <input type="email" id="editar-professor-email" placeholder="Ex: maria@escola.pt">
+        </div>
+        <div class="form-group">
+          <label for="editar-professor-disponivel">Disponível</label>
+          <select id="editar-professor-disponivel"><option value="1">Sim</option><option value="0">Não</option></select>
+        </div>
+        <div class="form-group">
+          <label>Indisponibilidades</label>
+          <button type="button" id="btn-editar-indisponibilidades" class="btn-secondary">📅 Gerir indisponibilidades</button>
+        </div>
+        <div class="form-group">
+          <button type="submit" class="btn-primary">💾 Guardar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL INDISPONIBILIDADES ==================== -->
+  <div id="modal-indisponibilidades" class="modal">
+    <div class="modal-content modal-content-wide">
+      <span class="modal-close" onclick="fecharModalIndisponibilidades()">&times;</span>
+      <h3>📅 Indisponibilidades</h3>
+      <p class="hint">Adicione vários dias, períodos ou exames já registados no sistema.</p>
+      <div id="lista-indisponibilidades" class="indisponibilidades-lista"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-adicionar-indisponibilidade" class="btn-secondary">➕ Adicionar</button>
+        <button type="button" id="btn-guardar-indisponibilidades" class="btn-primary">💾 Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL EDITAR VIGILÂNCIA ==================== -->
+  <div id="modal-editar-vigilancia" class="modal">
+    <div class="modal-content">
+      <span class="modal-close" onclick="fecharModalEditarVigilancia()">&times;</span>
+      <h3>✏️ Editar Vigilância</h3>
+      <form id="form-editar-vigilancia" class="form-grid">
+        <div class="form-group">
+          <label for="editar-vigilancia-sala">Sala de Exame</label>
+          <select id="editar-vigilancia-sala">
+            <option value="">— Selecionar sala —</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="editar-vigilancia-professor">Professor</label>
+          <select id="editar-vigilancia-professor">
+            <option value="">— Selecionar professor —</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="editar-vigilancia-tipo">Tipo</label>
+          <select id="editar-vigilancia-tipo">
+            <option value="vigilante_1">Vigilante 1</option>
+            <option value="vigilante_2">Vigilante 2</option>
+            <option value="suplente">Suplente</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <button type="submit" class="btn-primary">💾 Guardar Alterações</button>
+        </div>
+      </form>
+      <div id="resultado-editar-vigilancia" class="resultado"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+vigilancias.db
+npm-install.log
+server.log
+server.err

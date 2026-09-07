@@ -1,0 +1,1174 @@
+const express = require('express');
+const multer = require('multer');
+const XLSX = require('xlsx');
+const path = require('path');
+const db = require('./database');
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Configuração do multer para upload de ficheiros
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB
+});
+
+// ==================== PROFESSORES ====================
+
+function normalizarTexto(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function normalizarDisponibilidade(valor) {
+  const texto = String(valor ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!texto) return 1;
+
+  if (/^(0|nao|n|false|indispon)/.test(texto)) return 0;
+  if (/^(1|sim|s|true|dispon)/.test(texto)) return 1;
+
+  // Mantém o valor por defeito da aplicação para conteúdos vazios ou não reconhecidos.
+  return 1;
+}
+
+function professorIndisponivel(professor, exame) {
+  if (Number(professor.disponivel) === 0) return true;
+
+  const indisponibilidades = normalizarTexto(professor.indisponibilidades);
+  if (!indisponibilidades) return false;
+
+  const periodo = exame.hora_inicio < '12:00' ? 'manha' : 'tarde';
+  return indisponibilidades.split(';').some(item => {
+    const entrada = item.trim();
+    if (!entrada) return false;
+    const correspondeData = entrada.includes(normalizarTexto(exame.data));
+    const correspondeExame = entrada.includes(normalizarTexto(exame.codigo)) ||
+      entrada.includes(`exame:${normalizarTexto(exame.id)}`);
+    const correspondePeriodo = entrada.includes(periodo);
+    return correspondeExame || (correspondeData && (!correspondePeriodo || entrada.includes(periodo)));
+  });
+}
+
+function embaralhar(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+  return array;
+}
+
+function escolherProfessor(professores, professoresSelecionados, grupo = null, aleatorio = false) {
+  let filtrados = professores.filter(professor =>
+    !professoresSelecionados.has(professor.id) &&
+    (grupo === null || Number(professor.numero_grupo) === grupo)
+  );
+
+  if (aleatorio) {
+    if (filtrados.length === 0) return null;
+
+    // Os docentes sem cargo têm prioridade. Quando não existem elegíveis sem
+    // cargo, recorre-se aos cargos de maior ordem.
+    const semCargo = filtrados.filter(professor => professor.cargo_id === null);
+    if (semCargo.length > 0) {
+      filtrados = semCargo;
+    } else {
+      const maiorOrdemCargo = Math.max(
+        ...filtrados.map(professor => Number(professor.cargo_ordem || 0))
+      );
+      filtrados = filtrados.filter(professor =>
+        Number(professor.cargo_ordem || 0) === maiorOrdemCargo
+      );
+    }
+
+    const menorNumeroDeVigilancias = Math.min(
+      ...filtrados.map(professor => Number(professor.vigilancias_realizadas || 0))
+    );
+    const menosUtilizados = filtrados.filter(professor =>
+      Number(professor.vigilancias_realizadas || 0) === menorNumeroDeVigilancias
+    );
+    return embaralhar(menosUtilizados)[0] || null;
+  }
+
+  return filtrados.sort((a, b) => {
+    const cargoA = a.cargo_id === null ? 0 : 1;
+    const cargoB = b.cargo_id === null ? 0 : 1;
+    if (cargoA !== cargoB) return cargoA - cargoB;
+
+    const ordemA = Number(a.cargo_ordem || 0);
+    const ordemB = Number(b.cargo_ordem || 0);
+    if (ordemA !== ordemB) return ordemB - ordemA;
+
+    const vigilanciasA = Number(a.vigilancias_realizadas || 0);
+    const vigilanciasB = Number(b.vigilancias_realizadas || 0);
+    if (vigilanciasA !== vigilanciasB) return vigilanciasA - vigilanciasB;
+    return a.nome.localeCompare(b.nome);
+  })[0];
+}
+
+// Importar professores de ficheiro Excel
+app.post('/api/professores/importar', upload.single('ficheiro'), (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ erro: 'Nenhum ficheiro enviado.' });
+    }
+
+    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const dados = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+    // Procurar linha de cabeçalho
+    let linhaCabecalho = -1;
+    let colNome = -1, colGrupo = -1, colDisciplina = -1;
+    let colCargo = -1, colEmail = -1, colDisponivel = -1;
+
+    for (let i = 0; i < Math.min(dados.length, 10); i++) {
+      const linha = dados[i];
+      if (!linha) continue;
+      const texto = linha.map(c => String(c || '').toLowerCase().trim());
+
+      const idxNome = texto.findIndex(c => c.includes('nome'));
+
+      // Grupo: coluna com "grupo" mas SEM "disciplina" (ex: "Nº Grupo", "Grupo Disciplinar" causa conflito)
+      let idxGrupo = texto.findIndex(c => c.includes('grupo') && !c.includes('disciplina'));
+      if (idxGrupo === -1) idxGrupo = texto.findIndex(c => c.includes('grupo'));
+
+      // Disciplina: coluna com "disciplina" mas SEM "grupo" (evita "Grupo Disciplinar" da coluna do grupo)
+      let idxDisc = texto.findIndex(c => c.includes('disciplina') && !c.includes('grupo'));
+      if (idxDisc === -1) idxDisc = texto.findIndex(c => c.includes('disciplina'));
+
+      const idxCargo = texto.findIndex(c => c.includes('cargo') || c.includes('funcao') || c.includes('função'));
+      const idxEmail = texto.findIndex(c => c.includes('email') || c.includes('e-mail') || c.includes('mail'));
+      const idxDisponivel = texto.findIndex(c => {
+        const cabecalho = normalizarTexto(c);
+        return !cabecalho.includes('indispon') &&
+          (cabecalho.includes('disponivel') || cabecalho.includes('disponibilidade'));
+      });
+
+      if (idxNome >= 0 && idxGrupo >= 0 && idxDisc >= 0 && idxGrupo !== idxDisc) {
+        linhaCabecalho = i;
+        colNome = idxNome;
+        colGrupo = idxGrupo;
+        colDisciplina = idxDisc;
+        colCargo = idxCargo;
+        colEmail = idxEmail;
+        colDisponivel = idxDisponivel;
+        break;
+      }
+    }
+
+    if (linhaCabecalho === -1) {
+      return res.status(400).json({ erro: 'Não foi possível encontrar o cabeçalho com as colunas: Nome, Grupo, Disciplina.' });
+    }
+
+    const cargos = db.prepare('SELECT id, nome FROM cargos').all();
+    const cargosPorNome = new Map(cargos.map(cargo => [normalizarTexto(cargo.nome), cargo.id]));
+    const inserir = db.prepare(
+      'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email, disponivel) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    let importados = 0;
+    let ignorados = 0;
+    let cargosNaoEncontrados = 0;
+    let disponiveis = 0;
+    let indisponiveis = 0;
+
+    db.exec('BEGIN');
+    try {
+      for (let i = linhaCabecalho + 1; i < dados.length; i++) {
+        const linha = dados[i];
+        if (!linha) continue;
+
+        const nome = String(linha[colNome] || '').trim();
+        const grupo = parseInt(linha[colGrupo]);
+        const disciplina = String(linha[colDisciplina] || '').trim();
+        const cargoNome = colCargo >= 0 ? String(linha[colCargo] || '').trim() : '';
+        const email = colEmail >= 0 ? String(linha[colEmail] || '').trim() : '';
+        const disponivel = colDisponivel >= 0 ? normalizarDisponibilidade(linha[colDisponivel]) : 1;
+        const cargoId = cargoNome ? cargosPorNome.get(normalizarTexto(cargoNome)) || null : null;
+
+        if (!nome || isNaN(grupo) || !disciplina) {
+          ignorados++;
+          continue;
+        }
+
+        if (cargoNome && !cargoId) cargosNaoEncontrados++;
+
+        inserir.run(nome, grupo, disciplina, cargoId, email || null, disponivel);
+        importados++;
+        if (disponivel) disponiveis++;
+        else indisponiveis++;
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+
+    res.json({
+      sucesso: true,
+      importados,
+      ignorados,
+      cargosNaoEncontrados,
+      disponibilidade: {
+        colunaEncontrada: colDisponivel >= 0,
+        disponiveis,
+        indisponiveis
+      }
+    });
+  } catch (erro) {
+    console.error(erro);
+    res.status(500).json({ erro: 'Erro ao importar ficheiro: ' + erro.message });
+  }
+});
+
+// Criar professor manualmente
+app.post('/api/professores', (req, res) => {
+  const { nome, numero_grupo, disciplina, cargoId, email, disponivel, indisponibilidades } = req.body;
+
+  if (!nome || !numero_grupo || !disciplina) {
+    return res.status(400).json({ erro: 'Nome, número do grupo e disciplina são obrigatórios.' });
+  }
+
+  if (cargoId && !db.prepare('SELECT 1 FROM cargos WHERE id = ?').get(cargoId)) {
+    return res.status(400).json({ erro: 'Cargo não encontrado.' });
+  }
+
+  const emailNormalizado = typeof email === 'string' ? email.trim() : '';
+
+  const resultado = db.prepare(
+    'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email) VALUES (?, ?, ?, ?, ?)'
+  ).run(nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null);
+
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+});
+
+// Listar professores
+app.get('/api/professores', (req, res) => {
+  const professores = db.prepare(`
+    SELECT p.*, c.nome AS cargo_nome
+    FROM professores p
+    LEFT JOIN cargos c ON c.id = p.cargo_id
+    ORDER BY p.nome
+  `).all();
+  res.json(professores);
+});
+
+// Editar professor
+app.put('/api/professores/:id', (req, res) => {
+  const { nome, numero_grupo, disciplina, cargoId, email, disponivel, indisponibilidades } = req.body;
+
+  if (!nome || !numero_grupo || !disciplina) {
+    return res.status(400).json({ erro: 'Nome, número do grupo e disciplina são obrigatórios.' });
+  }
+
+  if (cargoId && !db.prepare('SELECT 1 FROM cargos WHERE id = ?').get(cargoId)) {
+    return res.status(400).json({ erro: 'Cargo não encontrado.' });
+  }
+
+  const emailNormalizado = typeof email === 'string' ? email.trim() : '';
+  const disponivelNormalizado = disponivel === false || disponivel === 0 ? 0 : 1;
+  const indisponibilidadesNormalizadas = typeof indisponibilidades === 'string' ? indisponibilidades.trim() : '';
+
+  const resultado = db.prepare(
+    'UPDATE professores SET nome = ?, numero_grupo = ?, disciplina = ?, cargo_id = ?, email = ?, disponivel = ?, indisponibilidades = ? WHERE id = ?'
+  ).run(nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null, disponivelNormalizado, indisponibilidadesNormalizadas, req.params.id);
+
+  if (resultado.changes === 0) {
+    return res.status(404).json({ erro: 'Professor não encontrado.' });
+  }
+
+  res.json({ sucesso: true });
+});
+
+app.patch('/api/professores/:id', (req, res) => {
+  const professor = db.prepare('SELECT * FROM professores WHERE id = ?').get(req.params.id);
+  if (!professor) return res.status(404).json({ erro: 'Professor não encontrado.' });
+
+  const disponivel = req.body.disponivel === true || req.body.disponivel === 1 ? 1 : 0;
+  const indisponibilidades = typeof req.body.indisponibilidades === 'string'
+    ? req.body.indisponibilidades.trim()
+    : professor.indisponibilidades || '';
+  db.prepare('UPDATE professores SET disponivel = ?, indisponibilidades = ? WHERE id = ?')
+    .run(disponivel, indisponibilidades, req.params.id);
+  res.json({ sucesso: true });
+});
+
+// Apagar professor
+app.delete('/api/professores/:id', (req, res) => {
+  const resultado = db.prepare('DELETE FROM professores WHERE id = ?').run(req.params.id);
+  if (resultado.changes === 0) {
+    return res.status(404).json({ erro: 'Professor não encontrado.' });
+  }
+  res.json({ sucesso: true });
+});
+
+// Apagar todos os professores
+app.delete('/api/professores', (req, res) => {
+  db.prepare('DELETE FROM professores').run();
+  res.json({ sucesso: true });
+});
+
+// ==================== EXAMES ====================
+
+// Criar exame
+app.post('/api/exames', (req, res) => {
+  const { codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne } = req.body;
+
+  if (!codigo || !disciplina || !numero_grupo || !fase || !data || !hora_inicio) {
+    return res.status(400).json({ erro: 'Todos os campos são obrigatórios.' });
+  }
+
+  if (fase !== 1 && fase !== 2) {
+    return res.status(400).json({ erro: 'A fase deve ser 1 ou 2.' });
+  }
+
+  if (hora_fim && hora_fim <= hora_inicio) {
+    return res.status(400).json({ erro: 'A hora de fim deve ser posterior à hora de início.' });
+  }
+
+  const resultado = db.prepare(
+    'INSERT INTO exames (codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '');
+
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+});
+
+// Listar exames
+app.get('/api/exames', (req, res) => {
+  const exames = db.prepare('SELECT * FROM exames ORDER BY data, hora_inicio').all();
+  res.json(exames);
+});
+
+// Obter um exame específico
+app.get('/api/exames/:id', (req, res) => {
+  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.id);
+  if (!exame) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+  res.json(exame);
+});
+
+// ==================== CARGOS ====================
+
+app.get('/api/cargos', (req, res) => {
+  res.json(db.prepare('SELECT * FROM cargos ORDER BY ordem ASC, nome ASC').all());
+});
+
+app.post('/api/cargos', (req, res) => {
+  const nome = typeof req.body.nome === 'string' ? req.body.nome.trim() : '';
+  const ordem = Number(req.body.ordem);
+
+  if (!nome || !Number.isInteger(ordem) || ordem < 1) {
+    return res.status(400).json({ erro: 'Nome e ordem numérica positiva são obrigatórios.' });
+  }
+  const resultado = db.prepare('INSERT INTO cargos (nome, ordem) VALUES (?, ?)').run(nome, ordem);
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+});
+
+app.put('/api/cargos/reordenar', (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ erro: 'A nova ordem dos cargos é obrigatória.' });
+  }
+  db.exec('BEGIN');
+  try {
+    const atualizar = db.prepare('UPDATE cargos SET ordem = ? WHERE id = ?');
+    ids.forEach((id, indice) => atualizar.run(indice + 1, id));
+    db.exec('COMMIT');
+    res.json({ sucesso: true });
+  } catch (erro) {
+    db.exec('ROLLBACK');
+    throw erro;
+  }
+});
+
+app.delete('/api/cargos/:id', (req, res) => {
+  db.exec('BEGIN');
+  try {
+    const resultado = db.prepare('DELETE FROM cargos WHERE id = ?').run(req.params.id);
+    if (resultado.changes === 0) {
+      db.exec('ROLLBACK');
+      return res.status(404).json({ erro: 'Cargo não encontrado.' });
+    }
+    db.prepare('UPDATE professores SET cargo_id = NULL WHERE cargo_id = ?').run(req.params.id);
+    db.exec('COMMIT');
+    res.json({ sucesso: true });
+  } catch (erro) {
+    db.exec('ROLLBACK');
+    throw erro;
+  }
+});
+
+function validarAlteracaoExame(exameId, exameProposto) {
+  const salasEmConflito = db.prepare(`
+    SELECT s.nome AS sala_nome, e.codigo, e.disciplina
+    FROM exame_salas es_atual
+    JOIN salas s ON s.id = es_atual.sala_id
+    JOIN exame_salas es_outro ON es_outro.sala_id = es_atual.sala_id
+    JOIN exames e ON e.id = es_outro.exame_id
+    WHERE es_atual.exame_id = ?
+      AND e.id != ?
+      AND e.data = ?
+      AND e.hora_inicio = ?
+    LIMIT 1
+  `).get(exameId, exameId, exameProposto.data, exameProposto.hora_inicio);
+
+  if (salasEmConflito) {
+    return `A sala ${salasEmConflito.sala_nome} já está atribuída ao exame ${salasEmConflito.codigo} — ${salasEmConflito.disciplina} no novo dia e horário.`;
+  }
+
+  const vigilancias = db.prepare(`
+    SELECT v.exame_sala_id, v.tipo, p.id AS professor_id, p.nome AS professor_nome,
+      p.numero_grupo, p.disponivel, p.indisponibilidades
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN professores p ON p.id = v.professor_id
+    WHERE es.exame_id = ?
+  `).all(exameId);
+
+  for (const vigilancia of vigilancias) {
+    if (professorIndisponivel(vigilancia, exameProposto)) {
+      return `${vigilancia.professor_nome} está indisponível para o novo exame.`;
+    }
+    if (Number(vigilancia.numero_grupo) === Number(exameProposto.numero_grupo) && Number(vigilancia.numero_grupo) !== 910) {
+      return `${vigilancia.professor_nome} pertence ao grupo disciplinar do novo exame e não pode manter a vigilância.`;
+    }
+
+    const conflito = db.prepare(`
+      SELECT e.codigo, e.disciplina, s.nome AS sala_nome
+      FROM vigilancias v
+      JOIN exame_salas es ON es.id = v.exame_sala_id
+      JOIN exames e ON e.id = es.exame_id
+      JOIN salas s ON s.id = es.sala_id
+      WHERE v.professor_id = ?
+        AND e.id != ?
+        AND e.data = ?
+        AND (
+          e.hora_inicio = ?
+          OR (e.hora_inicio < '12:00' AND ? >= '12:00')
+          OR (e.hora_inicio >= '12:00' AND ? < '12:00')
+        )
+      LIMIT 1
+    `).get(vigilancia.professor_id, exameId, exameProposto.data, exameProposto.hora_inicio, exameProposto.hora_inicio, exameProposto.hora_inicio);
+
+    if (conflito) {
+      return `${vigilancia.professor_nome} já está atribuído ao exame ${conflito.codigo} — ${conflito.disciplina}, na sala ${conflito.sala_nome}, no novo horário.`;
+    }
+  }
+
+  if (exameProposto.ee) {
+    const vigilantesPorSala = new Map();
+    for (const vigilancia of vigilancias.filter(v => ['vigilante_1', 'vigilante_2'].includes(v.tipo))) {
+      const vigilantes = vigilantesPorSala.get(vigilancia.exame_sala_id) || [];
+      vigilantes.push(vigilancia);
+      vigilantesPorSala.set(vigilancia.exame_sala_id, vigilantes);
+    }
+
+    for (const vigilantes of vigilantesPorSala.values()) {
+      const salaCompleta = new Set(vigilantes.map(v => v.tipo)).size === 2;
+      const temGrupo910 = vigilantes.some(v => Number(v.numero_grupo) === 910);
+      if (salaCompleta && !temGrupo910) {
+        return 'Num exame com EE, um dos vigilantes de cada sala tem de pertencer ao grupo 910.';
+      }
+    }
+  }
+
+  return null;
+}
+
+// Editar exame
+app.put('/api/exames/:id', (req, res) => {
+  const { codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne } = req.body;
+
+  if (!codigo || !disciplina || !numero_grupo || !fase || !data || !hora_inicio) {
+    return res.status(400).json({ erro: 'Todos os campos obrigatórios devem ser preenchidos.' });
+  }
+  if (fase !== 1 && fase !== 2) {
+    return res.status(400).json({ erro: 'A fase deve ser 1 ou 2.' });
+  }
+  if (hora_fim && hora_fim <= hora_inicio) {
+    return res.status(400).json({ erro: 'A hora de fim deve ser posterior à hora de início.' });
+  }
+
+  const exameAtual = db.prepare('SELECT id FROM exames WHERE id = ?').get(req.params.id);
+  if (!exameAtual) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+
+  const erroDistribuicao = validarAlteracaoExame(exameAtual.id, {
+    id: exameAtual.id,
+    codigo: codigo.trim(),
+    numero_grupo,
+    data,
+    hora_inicio,
+    ee: Boolean(ee)
+  });
+  if (erroDistribuicao) {
+    return res.status(400).json({ erro: erroDistribuicao });
+  }
+
+  const resultado = db.prepare(`
+    UPDATE exames
+    SET codigo = ?, disciplina = ?, numero_grupo = ?, fase = ?, data = ?, hora_inicio = ?, hora_fim = ?, ee = ?, sp = ?, ne = ?
+    WHERE id = ?
+  `).run(codigo.trim(), disciplina.trim(), numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '', req.params.id);
+
+  res.json({ sucesso: true });
+});
+
+// Apagar exame
+app.delete('/api/exames/:id', (req, res) => {
+  const resultado = db.prepare('DELETE FROM exames WHERE id = ?').run(req.params.id);
+  if (resultado.changes === 0) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+  res.json({ sucesso: true });
+});
+
+// ==================== SALAS ====================
+
+// Criar sala
+app.post('/api/salas', (req, res) => {
+  const { nome, capacidade } = req.body;
+
+  if (!nome || !capacidade) {
+    return res.status(400).json({ erro: 'Nome e capacidade são obrigatórios.' });
+  }
+
+  const resultado = db.prepare('INSERT INTO salas (nome, capacidade) VALUES (?, ?)').run(nome, capacidade);
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+});
+
+// Listar salas
+app.get('/api/salas', (req, res) => {
+  const salas = db.prepare('SELECT * FROM salas ORDER BY nome').all();
+  res.json(salas);
+});
+
+// Apagar sala
+app.delete('/api/salas/:id', (req, res) => {
+  const resultado = db.prepare('DELETE FROM salas WHERE id = ?').run(req.params.id);
+  if (resultado.changes === 0) {
+    return res.status(404).json({ erro: 'Sala não encontrada.' });
+  }
+  res.json({ sucesso: true });
+});
+
+// ==================== ATRIBUIÇÃO DE SALAS A EXAMES ====================
+
+// Atribuir sala a exame
+app.post('/api/exames/:exameId/salas', (req, res) => {
+  const { salaId } = req.body;
+
+  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.exameId);
+  if (!exame) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+
+  const sala = db.prepare('SELECT * FROM salas WHERE id = ?').get(salaId);
+  if (!sala) {
+    return res.status(404).json({ erro: 'Sala não encontrada.' });
+  }
+
+  const existe = db.prepare('SELECT * FROM exame_salas WHERE exame_id = ? AND sala_id = ?').get(req.params.exameId, salaId);
+  if (existe) {
+    return res.status(400).json({ erro: 'Esta sala já está atribuída a este exame.' });
+  }
+
+  // Verificar se a sala está atribuída a outro exame com sobreposição de data/hora
+  const conflito = db.prepare(`
+    SELECT e.codigo, e.disciplina, e.data, e.hora_inicio, s.nome as sala_nome
+    FROM exame_salas es
+    JOIN exames e ON e.id = es.exame_id
+    JOIN salas s ON s.id = es.sala_id
+    WHERE es.sala_id = ?
+      AND e.id != ?
+      AND e.data = ?
+      AND e.hora_inicio = ?
+  `).get(salaId, req.params.exameId, exame.data, exame.hora_inicio);
+
+  if (conflito) {
+    return res.status(400).json({
+      erro: `A sala ${conflito.sala_nome} já está atribuída ao exame ${conflito.codigo} — ${conflito.disciplina} no dia ${conflito.data} às ${conflito.hora_inicio}. Não pode ser atribuída a exames no mesmo dia e horário.`
+    });
+  }
+
+  const resultado = db.prepare('INSERT INTO exame_salas (exame_id, sala_id) VALUES (?, ?)').run(req.params.exameId, salaId);
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+});
+
+// Listar salas de um exame
+app.get('/api/exames/:exameId/salas', (req, res) => {
+  const salas = db.prepare(`
+    SELECT s.*, es.id as exame_sala_id
+    FROM exame_salas es
+    JOIN salas s ON s.id = es.sala_id
+    WHERE es.exame_id = ?
+    ORDER BY s.nome
+  `).all(req.params.exameId);
+  res.json(salas);
+});
+
+// Listar apenas salas livres na data e hora de um exame
+app.get('/api/exames/:exameId/salas-disponiveis', (req, res) => {
+  const exame = db.prepare('SELECT data, hora_inicio FROM exames WHERE id = ?').get(req.params.exameId);
+  if (!exame) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+
+  const salas = db.prepare(`
+    SELECT s.*
+    FROM salas s
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM exame_salas es
+      JOIN exames e ON e.id = es.exame_id
+      WHERE es.sala_id = s.id
+        AND e.data = ?
+        AND e.hora_inicio = ?
+    )
+    ORDER BY s.nome
+  `).all(exame.data, exame.hora_inicio);
+
+  res.json(salas);
+});
+
+// Remover sala de exame
+app.delete('/api/exames/:exameId/salas/:exameSalaId', (req, res) => {
+  const resultado = db.prepare('DELETE FROM exame_salas WHERE id = ? AND exame_id = ?').run(req.params.exameSalaId, req.params.exameId);
+  if (resultado.changes === 0) {
+    return res.status(404).json({ erro: 'Atribuição não encontrada.' });
+  }
+  res.json({ sucesso: true });
+});
+
+// ==================== DISTRIBUIÇÃO DE VIGILÂNCIAS ====================
+
+// Distribuir vigilâncias automaticamente para um exame
+app.post('/api/exames/:exameId/distribuir', (req, res) => {
+  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.exameId);
+  if (!exame) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+
+  const salas = db.prepare(`
+    SELECT es.id as exame_sala_id, s.nome as sala_nome, s.capacidade
+    FROM exame_salas es
+    JOIN salas s ON s.id = es.sala_id
+    WHERE es.exame_id = ?
+    ORDER BY s.nome
+  `).all(req.params.exameId);
+
+  if (salas.length === 0) {
+    return res.status(400).json({ erro: 'Este exame não tem salas atribuídas.' });
+  }
+
+  // Professores elegíveis: não pertencem ao grupo disciplinar do exame
+  const funcoes = ['vigilante_1', 'vigilante_2', 'suplente'];
+  const vigilanciasExistentes = db.prepare(`
+    SELECT v.exame_sala_id, v.professor_id, v.tipo, p.numero_grupo AS professor_grupo
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN professores p ON p.id = v.professor_id
+    WHERE es.exame_id = ?
+  `).all(req.params.exameId);
+  const funcoesExistentes = new Set(vigilanciasExistentes.map(v => `${v.exame_sala_id}:${v.tipo}`));
+  const professoresJaAtribuidos = new Set(vigilanciasExistentes.map(v => v.professor_id));
+  const funcoesEmFalta = salas.flatMap(sala =>
+    funcoes
+      .filter(tipo => !funcoesExistentes.has(`${sala.exame_sala_id}:${tipo}`))
+      .map(tipo => ({ exame_sala_id: sala.exame_sala_id, tipo }))
+  );
+
+  // Um professor não pode ser reutilizado no período oposto do mesmo dia.
+  const professoresOcupados = new Set(db.prepare(`
+    SELECT DISTINCT v.professor_id
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN exames e ON e.id = es.exame_id
+    WHERE e.id != ?
+      AND e.data = ?
+      AND (
+        e.hora_inicio = ?
+        OR (e.hora_inicio < '12:00' AND ? >= '12:00')
+        OR (e.hora_inicio >= '12:00' AND ? < '12:00')
+      )
+  `).all(req.params.exameId, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio).map(v => v.professor_id));
+
+  const professores = db.prepare(`
+    SELECT p.*, c.nome AS cargo_nome, c.ordem AS cargo_ordem,
+      (
+        SELECT COUNT(*)
+        FROM vigilancias v_total
+        WHERE v_total.professor_id = p.id
+      ) AS vigilancias_realizadas
+    FROM professores p
+    LEFT JOIN cargos c ON c.id = p.cargo_id
+    WHERE p.numero_grupo != ? OR p.numero_grupo = 910
+  `).all(exame.numero_grupo).filter(professor =>
+    !professoresJaAtribuidos.has(professor.id) &&
+    !professoresOcupados.has(professor.id) &&
+    !professorIndisponivel(professor, exame)
+  );
+
+  const atribuicoes = [];
+  const funcoesRestantes = [...funcoesEmFalta];
+  const professoresSelecionados = new Set();
+
+  if (exame.ee) {
+    for (const sala of salas) {
+      const vigilantesDaSala = vigilanciasExistentes.filter(v =>
+        v.exame_sala_id === sala.exame_sala_id && ['vigilante_1', 'vigilante_2'].includes(v.tipo)
+      );
+      const temGrupo910 = vigilantesDaSala.some(v => Number(v.professor_grupo) === 910);
+      if (temGrupo910) continue;
+
+      const vagaVigilante = funcoesRestantes.find(funcao =>
+        funcao.exame_sala_id === sala.exame_sala_id && ['vigilante_1', 'vigilante_2'].includes(funcao.tipo)
+      );
+      if (!vagaVigilante) {
+        return res.status(400).json({
+          erro: `A sala ${sala.sala_nome} já tem os dois vigilantes sem nenhum professor do grupo 910. Corrija a atribuição manualmente.`
+        });
+      }
+
+      const professor910 = escolherProfessor(professores, professoresSelecionados, 910, true);
+      if (!professor910) {
+        return res.status(400).json({
+          erro: `Não existe professor disponível do grupo 910 para a sala ${sala.sala_nome}.`
+        });
+      }
+
+      atribuicoes.push({ ...vagaVigilante, professor_id: professor910.id });
+      professoresSelecionados.add(professor910.id);
+      funcoesRestantes.splice(funcoesRestantes.indexOf(vagaVigilante), 1);
+    }
+  }
+
+  const totalNecessarios = funcoesRestantes.length;
+
+  const professoresDisponiveis = professores.filter(professor => !professoresSelecionados.has(professor.id));
+  if (professoresDisponiveis.length < totalNecessarios) {
+    return res.status(400).json({
+      erro: `Professores insuficientes. São necessários ${totalNecessarios} para preencher as funções em falta, mas existem apenas ${professoresDisponiveis.length} professores elegíveis e sem conflito de horário.`
+    });
+  }
+
+  db.exec('BEGIN');
+  try {
+    const inserir = db.prepare('INSERT INTO vigilancias (exame_sala_id, professor_id, tipo) VALUES (?, ?, ?)');
+
+    // Mapa de salas que já têm um professor do grupo 910 atribuído
+    const salasComGrupo910 = new Set();
+    for (const v of vigilanciasExistentes) {
+      if (Number(v.professor_grupo) === 910 && ['vigilante_1', 'vigilante_2'].includes(v.tipo)) {
+        salasComGrupo910.add(v.exame_sala_id);
+      }
+    }
+    for (const a of atribuicoes) {
+      const prof = professores.find(p => p.id === a.professor_id);
+      if (prof && Number(prof.numero_grupo) === 910 && ['vigilante_1', 'vigilante_2'].includes(a.tipo)) {
+        salasComGrupo910.add(a.exame_sala_id);
+      }
+    }
+
+    for (const funcao of funcoesRestantes) {
+      let professoresParaEscolha = professores.filter(p => !professoresSelecionados.has(p.id));
+
+      // Se a função for de vigilante e a sala já tem um professor do grupo 910,
+      // excluir outros professores do grupo 910 da escolha
+      if (['vigilante_1', 'vigilante_2'].includes(funcao.tipo) && salasComGrupo910.has(funcao.exame_sala_id)) {
+        professoresParaEscolha = professoresParaEscolha.filter(p => Number(p.numero_grupo) !== 910);
+      }
+
+      const professor = escolherProfessor(professoresParaEscolha, new Set(), null, true);
+      if (!professor) {
+        throw new Error('Não foi possível equilibrar a distribuição das vigilâncias.');
+      }
+      atribuicoes.push({ ...funcao, professor_id: professor.id });
+      professoresSelecionados.add(professor.id);
+      professor.vigilancias_realizadas = Number(professor.vigilancias_realizadas || 0) + 1;
+
+      if (Number(professor.numero_grupo) === 910 && ['vigilante_1', 'vigilante_2'].includes(funcao.tipo)) {
+        salasComGrupo910.add(funcao.exame_sala_id);
+      }
+    }
+
+    for (const atribuicao of atribuicoes) {
+      inserir.run(atribuicao.exame_sala_id, atribuicao.professor_id, atribuicao.tipo);
+    }
+
+    db.exec('COMMIT');
+    res.json({
+      sucesso: true,
+      salas_distribuidas: salas.length,
+      vigilancias_preservadas: vigilanciasExistentes.length,
+      vigilancias_adicionadas: atribuicoes.length,
+      professores_utilizados: atribuicoes.length
+    });
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+});
+
+// Ver vigilâncias de um exame
+app.get('/api/exames/:exameId/vigilancias', (req, res) => {
+  const vigilancias = db.prepare(`
+    SELECT
+      v.id,
+      v.professor_id,
+      v.tipo,
+      p.nome as professor_nome,
+      p.numero_grupo as professor_grupo,
+      p.disciplina as professor_disciplina,
+      s.nome as sala_nome,
+      s.capacidade as sala_capacidade
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN salas s ON s.id = es.sala_id
+    JOIN professores p ON p.id = v.professor_id
+    WHERE es.exame_id = ?
+    ORDER BY s.nome, v.tipo
+  `).all(req.params.exameId);
+
+  res.json(vigilancias);
+});
+
+// Dias que têm vigilâncias atribuídas, para preencher o seletor da listagem
+app.get('/api/listagens-vigilancias/dias', (req, res) => {
+  const dias = db.prepare(`
+    SELECT DISTINCT e.data
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN exames e ON e.id = es.exame_id
+    ORDER BY e.data
+  `).all().map(linha => linha.data);
+
+  res.json(dias);
+});
+
+// Listagem diária para assinatura dos vigilantes e suplentes
+app.get('/api/listagens-vigilancias', (req, res) => {
+  const data = typeof req.query.data === 'string' ? req.query.data.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) {
+    return res.status(400).json({ erro: 'Indique uma data válida para a listagem.' });
+  }
+
+  const professorIdParam = req.query.professorId;
+  const professorId = professorIdParam !== undefined && professorIdParam !== '' && !Number.isNaN(Number(professorIdParam))
+    ? Number(professorIdParam)
+    : null;
+
+  const vigilancias = db.prepare(`
+    SELECT
+      v.id,
+      v.professor_id,
+      v.tipo,
+      e.codigo AS exame_codigo,
+      e.disciplina AS exame_disciplina,
+      e.hora_inicio,
+      e.hora_fim,
+      s.nome AS sala_nome,
+      p.nome AS professor_nome,
+      p.numero_grupo AS professor_grupo,
+      p.disciplina AS professor_disciplina
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN exames e ON e.id = es.exame_id
+    JOIN salas s ON s.id = es.sala_id
+    JOIN professores p ON p.id = v.professor_id
+    WHERE e.data = ?
+    ORDER BY e.hora_inicio, e.codigo, s.nome, v.tipo, p.nome
+  `).all(data);
+
+  const vigilanciasFiltradas = professorId === null
+    ? vigilancias
+    : vigilancias.filter(vigilancia => Number(vigilancia.professor_id) === professorId);
+
+  res.json({
+    data,
+    vigilantes: vigilanciasFiltradas.filter(v => v.tipo !== 'suplente'),
+    suplentes: vigilanciasFiltradas.filter(v => v.tipo === 'suplente'),
+    estatisticas: {
+      exames: new Set(vigilanciasFiltradas.map(v => v.exame_codigo)).size,
+      salas: new Set(vigilanciasFiltradas.map(v => `${v.exame_codigo}:${v.sala_nome}`)).size,
+      total: vigilanciasFiltradas.length,
+      docentes: new Set(vigilanciasFiltradas.map(v => v.professor_id)).size,
+      media_por_docente: new Set(vigilanciasFiltradas.map(v => v.professor_id)).size
+        ? Number((vigilanciasFiltradas.length / new Set(vigilanciasFiltradas.map(v => v.professor_id)).size).toFixed(2))
+        : 0
+    },
+    por_docente: Object.values(vigilanciasFiltradas.reduce((totais, vigilancia) => {
+      const existente = totais[vigilancia.professor_id] || {
+        professor_id: vigilancia.professor_id,
+        professor_nome: vigilancia.professor_nome,
+        professor_grupo: vigilancia.professor_grupo,
+        professor_disciplina: vigilancia.professor_disciplina,
+        vigilancias: 0,
+        como_vigilante: 0,
+        como_suplente: 0
+      };
+      existente.vigilancias++;
+      if (vigilancia.tipo === 'suplente') existente.como_suplente++;
+      else existente.como_vigilante++;
+      totais[vigilancia.professor_id] = existente;
+      return totais;
+    }, {})).sort((a, b) => b.vigilancias - a.vigilancias || a.professor_nome.localeCompare(b.professor_nome))
+  });
+});
+
+function validarRegraEE(exame, exameSalaId, professor, tipo, vigilanciaExcluidaId = null) {
+  if (!exame.ee || !['vigilante_1', 'vigilante_2'].includes(tipo)) return null;
+
+  const vigilantes = db.prepare(`
+    SELECT v.tipo, p.numero_grupo
+    FROM vigilancias v
+    JOIN professores p ON p.id = v.professor_id
+    WHERE v.exame_sala_id = ?
+      AND v.tipo IN ('vigilante_1', 'vigilante_2')
+      AND (? IS NULL OR v.id != ?)
+  `).all(exameSalaId, vigilanciaExcluidaId, vigilanciaExcluidaId);
+
+  vigilantes.push({ tipo, numero_grupo: professor.numero_grupo });
+  const funcoesPreenchidas = new Set(vigilantes.map(v => v.tipo));
+  const temGrupo910 = vigilantes.some(v => Number(v.numero_grupo) === 910);
+
+  if (funcoesPreenchidas.size === 2 && !temGrupo910) {
+    return 'Num exame com EE, um dos vigilantes de cada sala tem de pertencer ao grupo 910.';
+  }
+
+  // Professores do grupo 910 nunca podem ficar juntos numa mesma sala
+  const professores910 = vigilantes.filter(v => Number(v.numero_grupo) === 910);
+  if (professores910.length > 1) {
+    return 'Não podem existir dois professores do grupo 910 na mesma sala.';
+  }
+
+  return null;
+}
+
+// Atribuir vigilância manualmente
+app.post('/api/exames/:exameId/vigilancias', (req, res) => {
+  const { exameSalaId, professorId, tipo } = req.body;
+
+  if (!exameSalaId || !professorId || !tipo) {
+    return res.status(400).json({ erro: 'Sala, professor e tipo são obrigatórios.' });
+  }
+
+  if (!['vigilante_1', 'vigilante_2', 'suplente'].includes(tipo)) {
+    return res.status(400).json({ erro: 'O tipo deve ser "vigilante_1", "vigilante_2" ou "suplente".' });
+  }
+
+  // Verificar se a sala pertence ao exame
+  const exameSala = db.prepare('SELECT * FROM exame_salas WHERE id = ? AND exame_id = ?').get(exameSalaId, req.params.exameId);
+  if (!exameSala) {
+    return res.status(404).json({ erro: 'Sala não encontrada para este exame.' });
+  }
+
+  // Obter o exame para verificar data e período
+  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.exameId);
+  if (!exame) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+
+  // Verificar se o professor existe
+  const professor = db.prepare('SELECT * FROM professores WHERE id = ?').get(professorId);
+  if (!professor) {
+    return res.status(404).json({ erro: 'Professor não encontrado.' });
+  }
+
+  if (professorIndisponivel(professor, exame)) {
+    return res.status(400).json({ erro: 'Este professor está marcado como indisponível para este exame.' });
+  }
+
+  // Verificar se o professor pertence ao grupo disciplinar do exame
+  if (professor.numero_grupo === exame.numero_grupo && professor.numero_grupo !== 910) {
+    return res.status(400).json({ erro: 'Professores do mesmo grupo disciplinar do exame não podem ser atribuídos como vigilantes.' });
+  }
+
+  // Verificar se o professor já está atribuído a esta sala
+  const existe = db.prepare(
+    'SELECT * FROM vigilancias WHERE exame_sala_id = ? AND professor_id = ?'
+  ).get(exameSalaId, professorId);
+  if (existe) {
+    return res.status(400).json({ erro: 'Este professor já está atribuído a esta sala.' });
+  }
+
+  const funcaoOcupada = db.prepare(
+    'SELECT 1 FROM vigilancias WHERE exame_sala_id = ? AND tipo = ?'
+  ).get(exameSalaId, tipo);
+  if (funcaoOcupada) {
+    return res.status(400).json({ erro: 'Esta função já está atribuída nesta sala.' });
+  }
+
+  const erroEE = validarRegraEE(exame, exameSalaId, professor, tipo);
+  if (erroEE) {
+    return res.status(400).json({ erro: erroEE });
+  }
+
+  // Um professor não pode estar em períodos opostos no mesmo dia.
+  const conflito = db.prepare(`
+    SELECT e.codigo, e.disciplina, s.nome AS sala_nome
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN exames e ON e.id = es.exame_id
+    JOIN salas s ON s.id = es.sala_id
+    WHERE v.professor_id = ?
+      AND e.data = ?
+      AND (
+        e.hora_inicio = ?
+        OR (e.hora_inicio < '12:00' AND ? >= '12:00')
+        OR (e.hora_inicio >= '12:00' AND ? < '12:00')
+      )
+  `).get(professorId, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio);
+
+  if (conflito) {
+    return res.status(400).json({
+      erro: `Este professor já está atribuído ao exame ${conflito.codigo} — ${conflito.disciplina}, na sala ${conflito.sala_nome}, no período oposto do mesmo dia.`
+    });
+  }
+
+  const resultado = db.prepare(
+    'INSERT INTO vigilancias (exame_sala_id, professor_id, tipo) VALUES (?, ?, ?)'
+  ).run(exameSalaId, professorId, tipo);
+
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+});
+
+// Editar vigilância manualmente
+app.put('/api/vigilancias/:id', (req, res) => {
+  const { exameSalaId, professorId, tipo } = req.body;
+
+  if (!exameSalaId || !professorId || !tipo) {
+    return res.status(400).json({ erro: 'Sala, professor e tipo são obrigatórios.' });
+  }
+
+  if (!['vigilante_1', 'vigilante_2', 'suplente'].includes(tipo)) {
+    return res.status(400).json({ erro: 'O tipo deve ser "vigilante_1", "vigilante_2" ou "suplente".' });
+  }
+
+  // Verificar se a vigilância existe
+  const vig = db.prepare('SELECT * FROM vigilancias WHERE id = ?').get(req.params.id);
+  if (!vig) {
+    return res.status(404).json({ erro: 'Vigilância não encontrada.' });
+  }
+
+  // Verificar se a sala pertence ao exame
+  const exameSala = db.prepare('SELECT * FROM exame_salas WHERE id = ?').get(exameSalaId);
+  if (!exameSala) {
+    return res.status(404).json({ erro: 'Sala não encontrada.' });
+  }
+
+  // Obter o exame para verificar data e período
+  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(exameSala.exame_id);
+  if (!exame) {
+    return res.status(404).json({ erro: 'Exame não encontrado.' });
+  }
+
+  // Verificar se o professor existe
+  const professor = db.prepare('SELECT * FROM professores WHERE id = ?').get(professorId);
+  if (!professor) {
+    return res.status(404).json({ erro: 'Professor não encontrado.' });
+  }
+
+  if (professorIndisponivel(professor, exame)) {
+    return res.status(400).json({ erro: 'Este professor está marcado como indisponível para este exame.' });
+  }
+
+  // Verificar se o professor pertence ao grupo disciplinar do exame
+  if (professor.numero_grupo === exame.numero_grupo && professor.numero_grupo !== 910) {
+    return res.status(400).json({ erro: 'Professores do mesmo grupo disciplinar do exame não podem ser atribuídos como vigilantes.' });
+  }
+
+  // Verificar se o professor já está atribuído a esta sala (exceto a própria vigilância)
+  const existe = db.prepare(
+    'SELECT * FROM vigilancias WHERE exame_sala_id = ? AND professor_id = ? AND id != ?'
+  ).get(exameSalaId, professorId, req.params.id);
+  if (existe) {
+    return res.status(400).json({ erro: 'Este professor já está atribuído a esta sala.' });
+  }
+
+  const funcaoOcupada = db.prepare(
+    'SELECT 1 FROM vigilancias WHERE exame_sala_id = ? AND tipo = ? AND id != ?'
+  ).get(exameSalaId, tipo, req.params.id);
+  if (funcaoOcupada) {
+    return res.status(400).json({ erro: 'Esta função já está atribuída nesta sala.' });
+  }
+
+  const erroEE = validarRegraEE(exame, exameSalaId, professor, tipo, req.params.id);
+  if (erroEE) {
+    return res.status(400).json({ erro: erroEE });
+  }
+
+  // Um professor não pode estar em períodos opostos no mesmo dia.
+  const conflito = db.prepare(`
+    SELECT e.codigo, e.disciplina, s.nome AS sala_nome
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN exames e ON e.id = es.exame_id
+    JOIN salas s ON s.id = es.sala_id
+    WHERE v.professor_id = ?
+      AND v.id != ?
+      AND e.data = ?
+      AND (
+        e.hora_inicio = ?
+        OR (e.hora_inicio < '12:00' AND ? >= '12:00')
+        OR (e.hora_inicio >= '12:00' AND ? < '12:00')
+      )
+  `).get(professorId, req.params.id, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio);
+
+  if (conflito) {
+    return res.status(400).json({
+      erro: `Este professor já está atribuído ao exame ${conflito.codigo} — ${conflito.disciplina}, na sala ${conflito.sala_nome}, no período oposto do mesmo dia.`
+    });
+  }
+
+  const resultado = db.prepare(
+    'UPDATE vigilancias SET exame_sala_id = ?, professor_id = ?, tipo = ? WHERE id = ?'
+  ).run(exameSalaId, professorId, tipo, req.params.id);
+
+  res.json({ sucesso: true });
+});
+
+// Apagar uma vigilância específica
+app.delete('/api/vigilancias/:id', (req, res) => {
+  const resultado = db.prepare('DELETE FROM vigilancias WHERE id = ?').run(req.params.id);
+  if (resultado.changes === 0) {
+    return res.status(404).json({ erro: 'Vigilância não encontrada.' });
+  }
+  res.json({ sucesso: true });
+});
+
+// Apagar todas as vigilâncias de um exame
+app.delete('/api/exames/:exameId/vigilancias', (req, res) => {
+  db.prepare(`
+    DELETE FROM vigilancias
+    WHERE exame_sala_id IN (SELECT id FROM exame_salas WHERE exame_id = ?)
+  `).run(req.params.exameId);
+  res.json({ sucesso: true });
+});
+
+// ==================== ESTATÍSTICAS ====================
+
+app.get('/api/estatisticas', (req, res) => {
+  const professores = db.prepare('SELECT COUNT(*) as total FROM professores').get().total;
+  const exames = db.prepare('SELECT COUNT(*) as total FROM exames').get().total;
+  const salas = db.prepare('SELECT COUNT(*) as total FROM salas').get().total;
+  const vigilancias = db.prepare('SELECT COUNT(*) as total FROM vigilancias').get().total;
+
+  res.json({ professores, exames, salas, vigilancias });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Servidor a correr em http://localhost:${PORT}`);
+  console.log('Acessível na rede em http://<IP-da-escola>:' + PORT);
+});
