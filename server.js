@@ -197,7 +197,6 @@ app.post('/api/professores/importar', upload.single('ficheiro'), async (req, res
     let disponiveis = 0;
     let indisponiveis = 0;
 
-    await db.execute('BEGIN');
     try {
       for (let i = linhaCabecalho + 1; i < dados.length; i++) {
         const linha = dados[i];
@@ -226,9 +225,7 @@ app.post('/api/professores/importar', upload.single('ficheiro'), async (req, res
         if (disponivel) disponiveis++;
         else indisponiveis++;
       }
-      await db.execute('COMMIT');
     } catch (e) {
-      await db.execute('ROLLBACK');
       throw e;
     }
 
@@ -409,32 +406,25 @@ app.put('/api/cargos/reordenar', async (req, res) => {
   if (!Array.isArray(ids) || ids.length === 0) {
     return res.status(400).json({ erro: 'A nova ordem dos cargos é obrigatória.' });
   }
-  await db.execute('BEGIN');
   try {
     for (let indice = 0; indice < ids.length; indice++) {
       await db.execute('UPDATE cargos SET ordem = ? WHERE id = ?', [indice + 1, ids[indice]]);
     }
-    await db.execute('COMMIT');
     res.json({ sucesso: true });
   } catch (erro) {
-    await db.execute('ROLLBACK');
     throw erro;
   }
 });
 
 app.delete('/api/cargos/:id', async (req, res) => {
-  await db.execute('BEGIN');
   try {
     const resultado = await db.execute('DELETE FROM cargos WHERE id = ?', [req.params.id]);
     if (resultado.changes === 0) {
-      await db.execute('ROLLBACK');
       return res.status(404).json({ erro: 'Cargo não encontrado.' });
     }
     await db.execute('UPDATE professores SET cargo_id = NULL WHERE cargo_id = ?', [req.params.id]);
-    await db.execute('COMMIT');
     res.json({ sucesso: true });
   } catch (erro) {
-    await db.execute('ROLLBACK');
     throw erro;
   }
 });
@@ -812,7 +802,6 @@ app.post('/api/exames/:exameId/distribuir', async (req, res) => {
     });
   }
 
-  await db.execute('BEGIN');
   try {
     // Mapa de salas que já têm um professor do grupo 910 atribuído
     const salasComGrupo910 = new Set();
@@ -855,7 +844,6 @@ app.post('/api/exames/:exameId/distribuir', async (req, res) => {
         [atribuicao.exame_sala_id, atribuicao.professor_id, atribuicao.tipo]);
     }
 
-    await db.execute('COMMIT');
     res.json({
       sucesso: true,
       salas_distribuidas: salas.length,
@@ -864,7 +852,6 @@ app.post('/api/exames/:exameId/distribuir', async (req, res) => {
       professores_utilizados: atribuicoes.length
     });
   } catch (e) {
-    await db.execute('ROLLBACK');
     throw e;
   }
 });
