@@ -1,7 +1,9 @@
-const { DatabaseSync } = require('node:sqlite');
-const path = require('path');
+import { createClient } from "@libsql/client";
 
-const db = new DatabaseSync(path.join(__dirname, 'vigilancias.db'));
+const db = createClient({
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
 
 // Criar tabelas
 db.exec(`
