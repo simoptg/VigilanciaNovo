@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const path = require('path');
-const db = require('./database');
+const { db, initDatabase } = require('./database');
 
 const app = express();
 const PORT = 3000;
@@ -116,7 +116,7 @@ function escolherProfessor(professores, professoresSelecionados, grupo = null, a
 }
 
 // Importar professores de ficheiro Excel
-app.post('/api/professores/importar', upload.single('ficheiro'), (req, res) => {
+app.post('/api/professores/importar', upload.single('ficheiro'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ erro: 'Nenhum ficheiro enviado.' });
@@ -170,18 +170,16 @@ app.post('/api/professores/importar', upload.single('ficheiro'), (req, res) => {
       return res.status(400).json({ erro: 'Não foi possível encontrar o cabeçalho com as colunas: Nome, Grupo, Disciplina.' });
     }
 
-    const cargos = db.prepare('SELECT id, nome FROM cargos').all();
+    const cargosResult = await db.execute('SELECT id, nome FROM cargos');
+    const cargos = cargosResult.rows;
     const cargosPorNome = new Map(cargos.map(cargo => [normalizarTexto(cargo.nome), cargo.id]));
-    const inserir = db.prepare(
-      'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email, disponivel) VALUES (?, ?, ?, ?, ?, ?)'
-    );
     let importados = 0;
     let ignorados = 0;
     let cargosNaoEncontrados = 0;
     let disponiveis = 0;
     let indisponiveis = 0;
 
-    db.exec('BEGIN');
+    await db.execute('BEGIN');
     try {
       for (let i = linhaCabecalho + 1; i < dados.length; i++) {
         const linha = dados[i];
@@ -202,14 +200,17 @@ app.post('/api/professores/importar', upload.single('ficheiro'), (req, res) => {
 
         if (cargoNome && !cargoId) cargosNaoEncontrados++;
 
-        inserir.run(nome, grupo, disciplina, cargoId, email || null, disponivel);
+        await db.execute(
+          'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email, disponivel) VALUES (?, ?, ?, ?, ?, ?)',
+          [nome, grupo, disciplina, cargoId, email || null, disponivel]
+        );
         importados++;
         if (disponivel) disponiveis++;
         else indisponiveis++;
       }
-      db.exec('COMMIT');
+      await db.execute('COMMIT');
     } catch (e) {
-      db.exec('ROLLBACK');
+      await db.execute('ROLLBACK');
       throw e;
     }
 
@@ -231,46 +232,49 @@ app.post('/api/professores/importar', upload.single('ficheiro'), (req, res) => {
 });
 
 // Criar professor manualmente
-app.post('/api/professores', (req, res) => {
+app.post('/api/professores', async (req, res) => {
   const { nome, numero_grupo, disciplina, cargoId, email, disponivel, indisponibilidades } = req.body;
 
   if (!nome || !numero_grupo || !disciplina) {
     return res.status(400).json({ erro: 'Nome, número do grupo e disciplina são obrigatórios.' });
   }
 
-  if (cargoId && !db.prepare('SELECT 1 FROM cargos WHERE id = ?').get(cargoId)) {
+  const cargoCheckResult = await db.execute('SELECT 1 FROM cargos WHERE id = ?', [cargoId]);
+  if (cargoId && cargoCheckResult.rows.length === 0) {
     return res.status(400).json({ erro: 'Cargo não encontrado.' });
   }
 
   const emailNormalizado = typeof email === 'string' ? email.trim() : '';
 
-  const resultado = db.prepare(
-    'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email) VALUES (?, ?, ?, ?, ?)'
-  ).run(nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null);
+  const resultado = await db.execute(
+    'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email) VALUES (?, ?, ?, ?, ?)',
+    [nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null]
+  );
 
-  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+  res.json({ sucesso: true, id: resultado.lastInsertRowid });
 });
 
 // Listar professores
-app.get('/api/professores', (req, res) => {
-  const professores = db.prepare(`
+app.get('/api/professores', async (req, res) => {
+  const result = await db.execute(`
     SELECT p.*, c.nome AS cargo_nome
     FROM professores p
     LEFT JOIN cargos c ON c.id = p.cargo_id
     ORDER BY p.nome
-  `).all();
-  res.json(professores);
+  `);
+  res.json(result.rows);
 });
 
 // Editar professor
-app.put('/api/professores/:id', (req, res) => {
+app.put('/api/professores/:id', async (req, res) => {
   const { nome, numero_grupo, disciplina, cargoId, email, disponivel, indisponibilidades } = req.body;
 
   if (!nome || !numero_grupo || !disciplina) {
     return res.status(400).json({ erro: 'Nome, número do grupo e disciplina são obrigatórios.' });
   }
 
-  if (cargoId && !db.prepare('SELECT 1 FROM cargos WHERE id = ?').get(cargoId)) {
+  const cargoCheckResult = await db.execute('SELECT 1 FROM cargos WHERE id = ?', [cargoId]);
+  if (cargoId && cargoCheckResult.rows.length === 0) {
     return res.status(400).json({ erro: 'Cargo não encontrado.' });
   }
 
@@ -278,9 +282,10 @@ app.put('/api/professores/:id', (req, res) => {
   const disponivelNormalizado = disponivel === false || disponivel === 0 ? 0 : 1;
   const indisponibilidadesNormalizadas = typeof indisponibilidades === 'string' ? indisponibilidades.trim() : '';
 
-  const resultado = db.prepare(
-    'UPDATE professores SET nome = ?, numero_grupo = ?, disciplina = ?, cargo_id = ?, email = ?, disponivel = ?, indisponibilidades = ? WHERE id = ?'
-  ).run(nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null, disponivelNormalizado, indisponibilidadesNormalizadas, req.params.id);
+  const resultado = await db.execute(
+    'UPDATE professores SET nome = ?, numero_grupo = ?, disciplina = ?, cargo_id = ?, email = ?, disponivel = ?, indisponibilidades = ? WHERE id = ?',
+    [nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null, disponivelNormalizado, indisponibilidadesNormalizadas, req.params.id]
+  );
 
   if (resultado.changes === 0) {
     return res.status(404).json({ erro: 'Professor não encontrado.' });
@@ -289,22 +294,24 @@ app.put('/api/professores/:id', (req, res) => {
   res.json({ sucesso: true });
 });
 
-app.patch('/api/professores/:id', (req, res) => {
-  const professor = db.prepare('SELECT * FROM professores WHERE id = ?').get(req.params.id);
+app.patch('/api/professores/:id', async (req, res) => {
+  const professorResult = await db.execute('SELECT * FROM professores WHERE id = ?', [req.params.id]);
+  const professor = professorResult.rows[0];
   if (!professor) return res.status(404).json({ erro: 'Professor não encontrado.' });
 
   const disponivel = req.body.disponivel === true || req.body.disponivel === 1 ? 1 : 0;
   const indisponibilidades = typeof req.body.indisponibilidades === 'string'
     ? req.body.indisponibilidades.trim()
     : professor.indisponibilidades || '';
-  db.prepare('UPDATE professores SET disponivel = ?, indisponibilidades = ? WHERE id = ?')
-    .run(disponivel, indisponibilidades, req.params.id);
+  
+  await db.execute('UPDATE professores SET disponivel = ?, indisponibilidades = ? WHERE id = ?',
+    [disponivel, indisponibilidades, req.params.id]);
   res.json({ sucesso: true });
 });
 
 // Apagar professor
-app.delete('/api/professores/:id', (req, res) => {
-  const resultado = db.prepare('DELETE FROM professores WHERE id = ?').run(req.params.id);
+app.delete('/api/professores/:id', async (req, res) => {
+  const resultado = await db.execute('DELETE FROM professores WHERE id = ?', [req.params.id]);
   if (resultado.changes === 0) {
     return res.status(404).json({ erro: 'Professor não encontrado.' });
   }
@@ -312,15 +319,15 @@ app.delete('/api/professores/:id', (req, res) => {
 });
 
 // Apagar todos os professores
-app.delete('/api/professores', (req, res) => {
-  db.prepare('DELETE FROM professores').run();
+app.delete('/api/professores', async (req, res) => {
+  await db.execute('DELETE FROM professores');
   res.json({ sucesso: true });
 });
 
 // ==================== EXAMES ====================
 
 // Criar exame
-app.post('/api/exames', (req, res) => {
+app.post('/api/exames', async (req, res) => {
   const { codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne } = req.body;
 
   if (!codigo || !disciplina || !numero_grupo || !fase || !data || !hora_inicio) {
@@ -335,22 +342,24 @@ app.post('/api/exames', (req, res) => {
     return res.status(400).json({ erro: 'A hora de fim deve ser posterior à hora de início.' });
   }
 
-  const resultado = db.prepare(
-    'INSERT INTO exames (codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '');
+  const resultado = await db.execute(
+    'INSERT INTO exames (codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '']
+  );
 
-  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+  res.json({ sucesso: true, id: resultado.lastInsertRowid });
 });
 
 // Listar exames
-app.get('/api/exames', (req, res) => {
-  const exames = db.prepare('SELECT * FROM exames ORDER BY data, hora_inicio').all();
-  res.json(exames);
+app.get('/api/exames', async (req, res) => {
+  const result = await db.execute('SELECT * FROM exames ORDER BY data, hora_inicio');
+  res.json(result.rows);
 });
 
 // Obter um exame específico
-app.get('/api/exames/:id', (req, res) => {
-  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.id);
+app.get('/api/exames/:id', async (req, res) => {
+  const result = await db.execute('SELECT * FROM exames WHERE id = ?', [req.params.id]);
+  const exame = result.rows[0];
   if (!exame) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
@@ -359,57 +368,59 @@ app.get('/api/exames/:id', (req, res) => {
 
 // ==================== CARGOS ====================
 
-app.get('/api/cargos', (req, res) => {
-  res.json(db.prepare('SELECT * FROM cargos ORDER BY ordem ASC, nome ASC').all());
+app.get('/api/cargos', async (req, res) => {
+  const result = await db.execute('SELECT * FROM cargos ORDER BY ordem ASC, nome ASC');
+  res.json(result.rows);
 });
 
-app.post('/api/cargos', (req, res) => {
+app.post('/api/cargos', async (req, res) => {
   const nome = typeof req.body.nome === 'string' ? req.body.nome.trim() : '';
   const ordem = Number(req.body.ordem);
 
   if (!nome || !Number.isInteger(ordem) || ordem < 1) {
     return res.status(400).json({ erro: 'Nome e ordem numérica positiva são obrigatórios.' });
   }
-  const resultado = db.prepare('INSERT INTO cargos (nome, ordem) VALUES (?, ?)').run(nome, ordem);
-  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+  const resultado = await db.execute('INSERT INTO cargos (nome, ordem) VALUES (?, ?)', [nome, ordem]);
+  res.json({ sucesso: true, id: resultado.lastInsertRowid });
 });
 
-app.put('/api/cargos/reordenar', (req, res) => {
+app.put('/api/cargos/reordenar', async (req, res) => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0) {
     return res.status(400).json({ erro: 'A nova ordem dos cargos é obrigatória.' });
   }
-  db.exec('BEGIN');
+  await db.execute('BEGIN');
   try {
-    const atualizar = db.prepare('UPDATE cargos SET ordem = ? WHERE id = ?');
-    ids.forEach((id, indice) => atualizar.run(indice + 1, id));
-    db.exec('COMMIT');
+    for (let indice = 0; indice < ids.length; indice++) {
+      await db.execute('UPDATE cargos SET ordem = ? WHERE id = ?', [indice + 1, ids[indice]]);
+    }
+    await db.execute('COMMIT');
     res.json({ sucesso: true });
   } catch (erro) {
-    db.exec('ROLLBACK');
+    await db.execute('ROLLBACK');
     throw erro;
   }
 });
 
-app.delete('/api/cargos/:id', (req, res) => {
-  db.exec('BEGIN');
+app.delete('/api/cargos/:id', async (req, res) => {
+  await db.execute('BEGIN');
   try {
-    const resultado = db.prepare('DELETE FROM cargos WHERE id = ?').run(req.params.id);
+    const resultado = await db.execute('DELETE FROM cargos WHERE id = ?', [req.params.id]);
     if (resultado.changes === 0) {
-      db.exec('ROLLBACK');
+      await db.execute('ROLLBACK');
       return res.status(404).json({ erro: 'Cargo não encontrado.' });
     }
-    db.prepare('UPDATE professores SET cargo_id = NULL WHERE cargo_id = ?').run(req.params.id);
-    db.exec('COMMIT');
+    await db.execute('UPDATE professores SET cargo_id = NULL WHERE cargo_id = ?', [req.params.id]);
+    await db.execute('COMMIT');
     res.json({ sucesso: true });
   } catch (erro) {
-    db.exec('ROLLBACK');
+    await db.execute('ROLLBACK');
     throw erro;
   }
 });
 
-function validarAlteracaoExame(exameId, exameProposto) {
-  const salasEmConflito = db.prepare(`
+async function validarAlteracaoExame(exameId, exameProposto) {
+  const salasEmConflitResult = await db.execute(`
     SELECT s.nome AS sala_nome, e.codigo, e.disciplina
     FROM exame_salas es_atual
     JOIN salas s ON s.id = es_atual.sala_id
@@ -420,20 +431,24 @@ function validarAlteracaoExame(exameId, exameProposto) {
       AND e.data = ?
       AND e.hora_inicio = ?
     LIMIT 1
-  `).get(exameId, exameId, exameProposto.data, exameProposto.hora_inicio);
+  `, [exameId, exameId, exameProposto.data, exameProposto.hora_inicio]);
+  
+  const salasEmConflito = salasEmConflitResult.rows[0];
 
   if (salasEmConflito) {
     return `A sala ${salasEmConflito.sala_nome} já está atribuída ao exame ${salasEmConflito.codigo} — ${salasEmConflito.disciplina} no novo dia e horário.`;
   }
 
-  const vigilancias = db.prepare(`
+  const vigilanciasResult = await db.execute(`
     SELECT v.exame_sala_id, v.tipo, p.id AS professor_id, p.nome AS professor_nome,
       p.numero_grupo, p.disponivel, p.indisponibilidades
     FROM vigilancias v
     JOIN exame_salas es ON es.id = v.exame_sala_id
     JOIN professores p ON p.id = v.professor_id
     WHERE es.exame_id = ?
-  `).all(exameId);
+  `, [exameId]);
+
+  const vigilancias = vigilanciasResult.rows;
 
   for (const vigilancia of vigilancias) {
     if (professorIndisponivel(vigilancia, exameProposto)) {
@@ -443,7 +458,7 @@ function validarAlteracaoExame(exameId, exameProposto) {
       return `${vigilancia.professor_nome} pertence ao grupo disciplinar do novo exame e não pode manter a vigilância.`;
     }
 
-    const conflito = db.prepare(`
+    const conflitResult = await db.execute(`
       SELECT e.codigo, e.disciplina, s.nome AS sala_nome
       FROM vigilancias v
       JOIN exame_salas es ON es.id = v.exame_sala_id
@@ -458,8 +473,9 @@ function validarAlteracaoExame(exameId, exameProposto) {
           OR (e.hora_inicio >= '12:00' AND ? < '12:00')
         )
       LIMIT 1
-    `).get(vigilancia.professor_id, exameId, exameProposto.data, exameProposto.hora_inicio, exameProposto.hora_inicio, exameProposto.hora_inicio);
+    `, [vigilancia.professor_id, exameId, exameProposto.data, exameProposto.hora_inicio, exameProposto.hora_inicio, exameProposto.hora_inicio]);
 
+    const conflito = conflitResult.rows[0];
     if (conflito) {
       return `${vigilancia.professor_nome} já está atribuído ao exame ${conflito.codigo} — ${conflito.disciplina}, na sala ${conflito.sala_nome}, no novo horário.`;
     }
@@ -486,7 +502,7 @@ function validarAlteracaoExame(exameId, exameProposto) {
 }
 
 // Editar exame
-app.put('/api/exames/:id', (req, res) => {
+app.put('/api/exames/:id', async (req, res) => {
   const { codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim, ee, sp, ne } = req.body;
 
   if (!codigo || !disciplina || !numero_grupo || !fase || !data || !hora_inicio) {
@@ -499,12 +515,13 @@ app.put('/api/exames/:id', (req, res) => {
     return res.status(400).json({ erro: 'A hora de fim deve ser posterior à hora de início.' });
   }
 
-  const exameAtual = db.prepare('SELECT id FROM exames WHERE id = ?').get(req.params.id);
+  const exameAtualResult = await db.execute('SELECT id FROM exames WHERE id = ?', [req.params.id]);
+  const exameAtual = exameAtualResult.rows[0];
   if (!exameAtual) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
 
-  const erroDistribuicao = validarAlteracaoExame(exameAtual.id, {
+  const erroDistribuicao = await validarAlteracaoExame(exameAtual.id, {
     id: exameAtual.id,
     codigo: codigo.trim(),
     numero_grupo,
@@ -516,18 +533,18 @@ app.put('/api/exames/:id', (req, res) => {
     return res.status(400).json({ erro: erroDistribuicao });
   }
 
-  const resultado = db.prepare(`
+  const resultado = await db.execute(`
     UPDATE exames
     SET codigo = ?, disciplina = ?, numero_grupo = ?, fase = ?, data = ?, hora_inicio = ?, hora_fim = ?, ee = ?, sp = ?, ne = ?
     WHERE id = ?
-  `).run(codigo.trim(), disciplina.trim(), numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '', req.params.id);
+  `, [codigo.trim(), disciplina.trim(), numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '', req.params.id]);
 
   res.json({ sucesso: true });
 });
 
 // Apagar exame
-app.delete('/api/exames/:id', (req, res) => {
-  const resultado = db.prepare('DELETE FROM exames WHERE id = ?').run(req.params.id);
+app.delete('/api/exames/:id', async (req, res) => {
+  const resultado = await db.execute('DELETE FROM exames WHERE id = ?', [req.params.id]);
   if (resultado.changes === 0) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
@@ -537,26 +554,26 @@ app.delete('/api/exames/:id', (req, res) => {
 // ==================== SALAS ====================
 
 // Criar sala
-app.post('/api/salas', (req, res) => {
+app.post('/api/salas', async (req, res) => {
   const { nome, capacidade } = req.body;
 
   if (!nome || !capacidade) {
     return res.status(400).json({ erro: 'Nome e capacidade são obrigatórios.' });
   }
 
-  const resultado = db.prepare('INSERT INTO salas (nome, capacidade) VALUES (?, ?)').run(nome, capacidade);
-  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+  const resultado = await db.execute('INSERT INTO salas (nome, capacidade) VALUES (?, ?)', [nome, capacidade]);
+  res.json({ sucesso: true, id: resultado.lastInsertRowid });
 });
 
 // Listar salas
-app.get('/api/salas', (req, res) => {
-  const salas = db.prepare('SELECT * FROM salas ORDER BY nome').all();
-  res.json(salas);
+app.get('/api/salas', async (req, res) => {
+  const result = await db.execute('SELECT * FROM salas ORDER BY nome');
+  res.json(result.rows);
 });
 
 // Apagar sala
-app.delete('/api/salas/:id', (req, res) => {
-  const resultado = db.prepare('DELETE FROM salas WHERE id = ?').run(req.params.id);
+app.delete('/api/salas/:id', async (req, res) => {
+  const resultado = await db.execute('DELETE FROM salas WHERE id = ?', [req.params.id]);
   if (resultado.changes === 0) {
     return res.status(404).json({ erro: 'Sala não encontrada.' });
   }
@@ -566,26 +583,28 @@ app.delete('/api/salas/:id', (req, res) => {
 // ==================== ATRIBUIÇÃO DE SALAS A EXAMES ====================
 
 // Atribuir sala a exame
-app.post('/api/exames/:exameId/salas', (req, res) => {
+app.post('/api/exames/:exameId/salas', async (req, res) => {
   const { salaId } = req.body;
 
-  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.exameId);
+  const exameResult = await db.execute('SELECT * FROM exames WHERE id = ?', [req.params.exameId]);
+  const exame = exameResult.rows[0];
   if (!exame) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
 
-  const sala = db.prepare('SELECT * FROM salas WHERE id = ?').get(salaId);
+  const salaResult = await db.execute('SELECT * FROM salas WHERE id = ?', [salaId]);
+  const sala = salaResult.rows[0];
   if (!sala) {
     return res.status(404).json({ erro: 'Sala não encontrada.' });
   }
 
-  const existe = db.prepare('SELECT * FROM exame_salas WHERE exame_id = ? AND sala_id = ?').get(req.params.exameId, salaId);
-  if (existe) {
+  const existeResult = await db.execute('SELECT * FROM exame_salas WHERE exame_id = ? AND sala_id = ?', [req.params.exameId, salaId]);
+  if (existeResult.rows.length > 0) {
     return res.status(400).json({ erro: 'Esta sala já está atribuída a este exame.' });
   }
 
   // Verificar se a sala está atribuída a outro exame com sobreposição de data/hora
-  const conflito = db.prepare(`
+  const conflitoResult = await db.execute(`
     SELECT e.codigo, e.disciplina, e.data, e.hora_inicio, s.nome as sala_nome
     FROM exame_salas es
     JOIN exames e ON e.id = es.exame_id
@@ -594,38 +613,40 @@ app.post('/api/exames/:exameId/salas', (req, res) => {
       AND e.id != ?
       AND e.data = ?
       AND e.hora_inicio = ?
-  `).get(salaId, req.params.exameId, exame.data, exame.hora_inicio);
+  `, [salaId, req.params.exameId, exame.data, exame.hora_inicio]);
 
+  const conflito = conflitoResult.rows[0];
   if (conflito) {
     return res.status(400).json({
       erro: `A sala ${conflito.sala_nome} já está atribuída ao exame ${conflito.codigo} — ${conflito.disciplina} no dia ${conflito.data} às ${conflito.hora_inicio}. Não pode ser atribuída a exames no mesmo dia e horário.`
     });
   }
 
-  const resultado = db.prepare('INSERT INTO exame_salas (exame_id, sala_id) VALUES (?, ?)').run(req.params.exameId, salaId);
-  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+  const resultado = await db.execute('INSERT INTO exame_salas (exame_id, sala_id) VALUES (?, ?)', [req.params.exameId, salaId]);
+  res.json({ sucesso: true, id: resultado.lastInsertRowid });
 });
 
 // Listar salas de um exame
-app.get('/api/exames/:exameId/salas', (req, res) => {
-  const salas = db.prepare(`
+app.get('/api/exames/:exameId/salas', async (req, res) => {
+  const result = await db.execute(`
     SELECT s.*, es.id as exame_sala_id
     FROM exame_salas es
     JOIN salas s ON s.id = es.sala_id
     WHERE es.exame_id = ?
     ORDER BY s.nome
-  `).all(req.params.exameId);
-  res.json(salas);
+  `, [req.params.exameId]);
+  res.json(result.rows);
 });
 
 // Listar apenas salas livres na data e hora de um exame
-app.get('/api/exames/:exameId/salas-disponiveis', (req, res) => {
-  const exame = db.prepare('SELECT data, hora_inicio FROM exames WHERE id = ?').get(req.params.exameId);
+app.get('/api/exames/:exameId/salas-disponiveis', async (req, res) => {
+  const exameResult = await db.execute('SELECT data, hora_inicio FROM exames WHERE id = ?', [req.params.exameId]);
+  const exame = exameResult.rows[0];
   if (!exame) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
 
-  const salas = db.prepare(`
+  const result = await db.execute(`
     SELECT s.*
     FROM salas s
     WHERE NOT EXISTS (
@@ -637,14 +658,14 @@ app.get('/api/exames/:exameId/salas-disponiveis', (req, res) => {
         AND e.hora_inicio = ?
     )
     ORDER BY s.nome
-  `).all(exame.data, exame.hora_inicio);
+  `, [exame.data, exame.hora_inicio]);
 
-  res.json(salas);
+  res.json(result.rows);
 });
 
 // Remover sala de exame
-app.delete('/api/exames/:exameId/salas/:exameSalaId', (req, res) => {
-  const resultado = db.prepare('DELETE FROM exame_salas WHERE id = ? AND exame_id = ?').run(req.params.exameSalaId, req.params.exameId);
+app.delete('/api/exames/:exameId/salas/:exameSalaId', async (req, res) => {
+  const resultado = await db.execute('DELETE FROM exame_salas WHERE id = ? AND exame_id = ?', [req.params.exameSalaId, req.params.exameId]);
   if (resultado.changes === 0) {
     return res.status(404).json({ erro: 'Atribuição não encontrada.' });
   }
@@ -654,33 +675,37 @@ app.delete('/api/exames/:exameId/salas/:exameSalaId', (req, res) => {
 // ==================== DISTRIBUIÇÃO DE VIGILÂNCIAS ====================
 
 // Distribuir vigilâncias automaticamente para um exame
-app.post('/api/exames/:exameId/distribuir', (req, res) => {
-  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.exameId);
+app.post('/api/exames/:exameId/distribuir', async (req, res) => {
+  const exameResult = await db.execute('SELECT * FROM exames WHERE id = ?', [req.params.exameId]);
+  const exame = exameResult.rows[0];
   if (!exame) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
 
-  const salas = db.prepare(`
+  const salasResult = await db.execute(`
     SELECT es.id as exame_sala_id, s.nome as sala_nome, s.capacidade
     FROM exame_salas es
     JOIN salas s ON s.id = es.sala_id
     WHERE es.exame_id = ?
     ORDER BY s.nome
-  `).all(req.params.exameId);
+  `, [req.params.exameId]);
 
+  const salas = salasResult.rows;
   if (salas.length === 0) {
     return res.status(400).json({ erro: 'Este exame não tem salas atribuídas.' });
   }
 
   // Professores elegíveis: não pertencem ao grupo disciplinar do exame
   const funcoes = ['vigilante_1', 'vigilante_2', 'suplente'];
-  const vigilanciasExistentes = db.prepare(`
+  const vigilanciasExistentesResult = await db.execute(`
     SELECT v.exame_sala_id, v.professor_id, v.tipo, p.numero_grupo AS professor_grupo
     FROM vigilancias v
     JOIN exame_salas es ON es.id = v.exame_sala_id
     JOIN professores p ON p.id = v.professor_id
     WHERE es.exame_id = ?
-  `).all(req.params.exameId);
+  `, [req.params.exameId]);
+
+  const vigilanciasExistentes = vigilanciasExistentesResult.rows;
   const funcoesExistentes = new Set(vigilanciasExistentes.map(v => `${v.exame_sala_id}:${v.tipo}`));
   const professoresJaAtribuidos = new Set(vigilanciasExistentes.map(v => v.professor_id));
   const funcoesEmFalta = salas.flatMap(sala =>
@@ -690,7 +715,7 @@ app.post('/api/exames/:exameId/distribuir', (req, res) => {
   );
 
   // Um professor não pode ser reutilizado no período oposto do mesmo dia.
-  const professoresOcupados = new Set(db.prepare(`
+  const professoresOcupadosResult = await db.execute(`
     SELECT DISTINCT v.professor_id
     FROM vigilancias v
     JOIN exame_salas es ON es.id = v.exame_sala_id
@@ -702,9 +727,11 @@ app.post('/api/exames/:exameId/distribuir', (req, res) => {
         OR (e.hora_inicio < '12:00' AND ? >= '12:00')
         OR (e.hora_inicio >= '12:00' AND ? < '12:00')
       )
-  `).all(req.params.exameId, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio).map(v => v.professor_id));
+  `, [req.params.exameId, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio]);
 
-  const professores = db.prepare(`
+  const professoresOcupados = new Set(professoresOcupadosResult.rows.map(v => v.professor_id));
+
+  const professoresResult = await db.execute(`
     SELECT p.*, c.nome AS cargo_nome, c.ordem AS cargo_ordem,
       (
         SELECT COUNT(*)
@@ -714,7 +741,9 @@ app.post('/api/exames/:exameId/distribuir', (req, res) => {
     FROM professores p
     LEFT JOIN cargos c ON c.id = p.cargo_id
     WHERE p.numero_grupo != ? OR p.numero_grupo = 910
-  `).all(exame.numero_grupo).filter(professor =>
+  `, [exame.numero_grupo]);
+
+  const professores = professoresResult.rows.filter(professor =>
     !professoresJaAtribuidos.has(professor.id) &&
     !professoresOcupados.has(professor.id) &&
     !professorIndisponivel(professor, exame)
@@ -763,10 +792,8 @@ app.post('/api/exames/:exameId/distribuir', (req, res) => {
     });
   }
 
-  db.exec('BEGIN');
+  await db.execute('BEGIN');
   try {
-    const inserir = db.prepare('INSERT INTO vigilancias (exame_sala_id, professor_id, tipo) VALUES (?, ?, ?)');
-
     // Mapa de salas que já têm um professor do grupo 910 atribuído
     const salasComGrupo910 = new Set();
     for (const v of vigilanciasExistentes) {
@@ -804,10 +831,11 @@ app.post('/api/exames/:exameId/distribuir', (req, res) => {
     }
 
     for (const atribuicao of atribuicoes) {
-      inserir.run(atribuicao.exame_sala_id, atribuicao.professor_id, atribuicao.tipo);
+      await db.execute('INSERT INTO vigilancias (exame_sala_id, professor_id, tipo) VALUES (?, ?, ?)',
+        [atribuicao.exame_sala_id, atribuicao.professor_id, atribuicao.tipo]);
     }
 
-    db.exec('COMMIT');
+    await db.execute('COMMIT');
     res.json({
       sucesso: true,
       salas_distribuidas: salas.length,
@@ -816,14 +844,14 @@ app.post('/api/exames/:exameId/distribuir', (req, res) => {
       professores_utilizados: atribuicoes.length
     });
   } catch (e) {
-    db.exec('ROLLBACK');
+    await db.execute('ROLLBACK');
     throw e;
   }
 });
 
 // Ver vigilâncias de um exame
-app.get('/api/exames/:exameId/vigilancias', (req, res) => {
-  const vigilancias = db.prepare(`
+app.get('/api/exames/:exameId/vigilancias', async (req, res) => {
+  const result = await db.execute(`
     SELECT
       v.id,
       v.professor_id,
@@ -839,26 +867,26 @@ app.get('/api/exames/:exameId/vigilancias', (req, res) => {
     JOIN professores p ON p.id = v.professor_id
     WHERE es.exame_id = ?
     ORDER BY s.nome, v.tipo
-  `).all(req.params.exameId);
+  `, [req.params.exameId]);
 
-  res.json(vigilancias);
+  res.json(result.rows);
 });
 
 // Dias que têm vigilâncias atribuídas, para preencher o seletor da listagem
-app.get('/api/listagens-vigilancias/dias', (req, res) => {
-  const dias = db.prepare(`
+app.get('/api/listagens-vigilancias/dias', async (req, res) => {
+  const result = await db.execute(`
     SELECT DISTINCT e.data
     FROM vigilancias v
     JOIN exame_salas es ON es.id = v.exame_sala_id
     JOIN exames e ON e.id = es.exame_id
     ORDER BY e.data
-  `).all().map(linha => linha.data);
-
+  `);
+  const dias = result.rows.map(linha => linha.data);
   res.json(dias);
 });
 
 // Listagem diária para assinatura dos vigilantes e suplentes
-app.get('/api/listagens-vigilancias', (req, res) => {
+app.get('/api/listagens-vigilancias', async (req, res) => {
   const data = typeof req.query.data === 'string' ? req.query.data.trim() : '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) {
     return res.status(400).json({ erro: 'Indique uma data válida para a listagem.' });
@@ -869,7 +897,7 @@ app.get('/api/listagens-vigilancias', (req, res) => {
     ? Number(professorIdParam)
     : null;
 
-  const vigilancias = db.prepare(`
+  const result = await db.execute(`
     SELECT
       v.id,
       v.professor_id,
@@ -889,8 +917,9 @@ app.get('/api/listagens-vigilancias', (req, res) => {
     JOIN professores p ON p.id = v.professor_id
     WHERE e.data = ?
     ORDER BY e.hora_inicio, e.codigo, s.nome, v.tipo, p.nome
-  `).all(data);
+  `, [data]);
 
+  const vigilancias = result.rows;
   const vigilanciasFiltradas = professorId === null
     ? vigilancias
     : vigilancias.filter(vigilancia => Number(vigilancia.professor_id) === professorId);
@@ -927,18 +956,19 @@ app.get('/api/listagens-vigilancias', (req, res) => {
   });
 });
 
-function validarRegraEE(exame, exameSalaId, professor, tipo, vigilanciaExcluidaId = null) {
+async function validarRegraEE(exame, exameSalaId, professor, tipo, vigilanciaExcluidaId = null) {
   if (!exame.ee || !['vigilante_1', 'vigilante_2'].includes(tipo)) return null;
 
-  const vigilantes = db.prepare(`
+  const result = await db.execute(`
     SELECT v.tipo, p.numero_grupo
     FROM vigilancias v
     JOIN professores p ON p.id = v.professor_id
     WHERE v.exame_sala_id = ?
       AND v.tipo IN ('vigilante_1', 'vigilante_2')
       AND (? IS NULL OR v.id != ?)
-  `).all(exameSalaId, vigilanciaExcluidaId, vigilanciaExcluidaId);
+  `, [exameSalaId, vigilanciaExcluidaId, vigilanciaExcluidaId]);
 
+  const vigilantes = result.rows;
   vigilantes.push({ tipo, numero_grupo: professor.numero_grupo });
   const funcoesPreenchidas = new Set(vigilantes.map(v => v.tipo));
   const temGrupo910 = vigilantes.some(v => Number(v.numero_grupo) === 910);
@@ -957,7 +987,7 @@ function validarRegraEE(exame, exameSalaId, professor, tipo, vigilanciaExcluidaI
 }
 
 // Atribuir vigilância manualmente
-app.post('/api/exames/:exameId/vigilancias', (req, res) => {
+app.post('/api/exames/:exameId/vigilancias', async (req, res) => {
   const { exameSalaId, professorId, tipo } = req.body;
 
   if (!exameSalaId || !professorId || !tipo) {
@@ -969,19 +999,21 @@ app.post('/api/exames/:exameId/vigilancias', (req, res) => {
   }
 
   // Verificar se a sala pertence ao exame
-  const exameSala = db.prepare('SELECT * FROM exame_salas WHERE id = ? AND exame_id = ?').get(exameSalaId, req.params.exameId);
-  if (!exameSala) {
+  const exameSalaResult = await db.execute('SELECT * FROM exame_salas WHERE id = ? AND exame_id = ?', [exameSalaId, req.params.exameId]);
+  if (exameSalaResult.rows.length === 0) {
     return res.status(404).json({ erro: 'Sala não encontrada para este exame.' });
   }
 
   // Obter o exame para verificar data e período
-  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(req.params.exameId);
+  const exameResult = await db.execute('SELECT * FROM exames WHERE id = ?', [req.params.exameId]);
+  const exame = exameResult.rows[0];
   if (!exame) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
 
   // Verificar se o professor existe
-  const professor = db.prepare('SELECT * FROM professores WHERE id = ?').get(professorId);
+  const professorResult = await db.execute('SELECT * FROM professores WHERE id = ?', [professorId]);
+  const professor = professorResult.rows[0];
   if (!professor) {
     return res.status(404).json({ erro: 'Professor não encontrado.' });
   }
@@ -996,27 +1028,29 @@ app.post('/api/exames/:exameId/vigilancias', (req, res) => {
   }
 
   // Verificar se o professor já está atribuído a esta sala
-  const existe = db.prepare(
-    'SELECT * FROM vigilancias WHERE exame_sala_id = ? AND professor_id = ?'
-  ).get(exameSalaId, professorId);
-  if (existe) {
+  const existeResult = await db.execute(
+    'SELECT * FROM vigilancias WHERE exame_sala_id = ? AND professor_id = ?',
+    [exameSalaId, professorId]
+  );
+  if (existeResult.rows.length > 0) {
     return res.status(400).json({ erro: 'Este professor já está atribuído a esta sala.' });
   }
 
-  const funcaoOcupada = db.prepare(
-    'SELECT 1 FROM vigilancias WHERE exame_sala_id = ? AND tipo = ?'
-  ).get(exameSalaId, tipo);
-  if (funcaoOcupada) {
+  const funcaoOcupadaResult = await db.execute(
+    'SELECT 1 FROM vigilancias WHERE exame_sala_id = ? AND tipo = ?',
+    [exameSalaId, tipo]
+  );
+  if (funcaoOcupadaResult.rows.length > 0) {
     return res.status(400).json({ erro: 'Esta função já está atribuída nesta sala.' });
   }
 
-  const erroEE = validarRegraEE(exame, exameSalaId, professor, tipo);
+  const erroEE = await validarRegraEE(exame, exameSalaId, professor, tipo);
   if (erroEE) {
     return res.status(400).json({ erro: erroEE });
   }
 
   // Um professor não pode estar em períodos opostos no mesmo dia.
-  const conflito = db.prepare(`
+  const conflitoResult = await db.execute(`
     SELECT e.codigo, e.disciplina, s.nome AS sala_nome
     FROM vigilancias v
     JOIN exame_salas es ON es.id = v.exame_sala_id
@@ -1029,23 +1063,25 @@ app.post('/api/exames/:exameId/vigilancias', (req, res) => {
         OR (e.hora_inicio < '12:00' AND ? >= '12:00')
         OR (e.hora_inicio >= '12:00' AND ? < '12:00')
       )
-  `).get(professorId, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio);
+  `, [professorId, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio]);
 
+  const conflito = conflitoResult.rows[0];
   if (conflito) {
     return res.status(400).json({
       erro: `Este professor já está atribuído ao exame ${conflito.codigo} — ${conflito.disciplina}, na sala ${conflito.sala_nome}, no período oposto do mesmo dia.`
     });
   }
 
-  const resultado = db.prepare(
-    'INSERT INTO vigilancias (exame_sala_id, professor_id, tipo) VALUES (?, ?, ?)'
-  ).run(exameSalaId, professorId, tipo);
+  const resultado = await db.execute(
+    'INSERT INTO vigilancias (exame_sala_id, professor_id, tipo) VALUES (?, ?, ?)',
+    [exameSalaId, professorId, tipo]
+  );
 
-  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
+  res.json({ sucesso: true, id: resultado.lastInsertRowid });
 });
 
 // Editar vigilância manualmente
-app.put('/api/vigilancias/:id', (req, res) => {
+app.put('/api/vigilancias/:id', async (req, res) => {
   const { exameSalaId, professorId, tipo } = req.body;
 
   if (!exameSalaId || !professorId || !tipo) {
@@ -1057,25 +1093,28 @@ app.put('/api/vigilancias/:id', (req, res) => {
   }
 
   // Verificar se a vigilância existe
-  const vig = db.prepare('SELECT * FROM vigilancias WHERE id = ?').get(req.params.id);
-  if (!vig) {
+  const vigResult = await db.execute('SELECT * FROM vigilancias WHERE id = ?', [req.params.id]);
+  if (vigResult.rows.length === 0) {
     return res.status(404).json({ erro: 'Vigilância não encontrada.' });
   }
 
   // Verificar se a sala pertence ao exame
-  const exameSala = db.prepare('SELECT * FROM exame_salas WHERE id = ?').get(exameSalaId);
-  if (!exameSala) {
+  const exameSalaResult = await db.execute('SELECT * FROM exame_salas WHERE id = ?', [exameSalaId]);
+  if (exameSalaResult.rows.length === 0) {
     return res.status(404).json({ erro: 'Sala não encontrada.' });
   }
 
   // Obter o exame para verificar data e período
-  const exame = db.prepare('SELECT * FROM exames WHERE id = ?').get(exameSala.exame_id);
+  const exameSala = exameSalaResult.rows[0];
+  const exameResult = await db.execute('SELECT * FROM exames WHERE id = ?', [exameSala.exame_id]);
+  const exame = exameResult.rows[0];
   if (!exame) {
     return res.status(404).json({ erro: 'Exame não encontrado.' });
   }
 
   // Verificar se o professor existe
-  const professor = db.prepare('SELECT * FROM professores WHERE id = ?').get(professorId);
+  const professorResult = await db.execute('SELECT * FROM professores WHERE id = ?', [professorId]);
+  const professor = professorResult.rows[0];
   if (!professor) {
     return res.status(404).json({ erro: 'Professor não encontrado.' });
   }
@@ -1090,27 +1129,29 @@ app.put('/api/vigilancias/:id', (req, res) => {
   }
 
   // Verificar se o professor já está atribuído a esta sala (exceto a própria vigilância)
-  const existe = db.prepare(
-    'SELECT * FROM vigilancias WHERE exame_sala_id = ? AND professor_id = ? AND id != ?'
-  ).get(exameSalaId, professorId, req.params.id);
-  if (existe) {
+  const existeResult = await db.execute(
+    'SELECT * FROM vigilancias WHERE exame_sala_id = ? AND professor_id = ? AND id != ?',
+    [exameSalaId, professorId, req.params.id]
+  );
+  if (existeResult.rows.length > 0) {
     return res.status(400).json({ erro: 'Este professor já está atribuído a esta sala.' });
   }
 
-  const funcaoOcupada = db.prepare(
-    'SELECT 1 FROM vigilancias WHERE exame_sala_id = ? AND tipo = ? AND id != ?'
-  ).get(exameSalaId, tipo, req.params.id);
-  if (funcaoOcupada) {
+  const funcaoOcupadaResult = await db.execute(
+    'SELECT 1 FROM vigilancias WHERE exame_sala_id = ? AND tipo = ? AND id != ?',
+    [exameSalaId, tipo, req.params.id]
+  );
+  if (funcaoOcupadaResult.rows.length > 0) {
     return res.status(400).json({ erro: 'Esta função já está atribuída nesta sala.' });
   }
 
-  const erroEE = validarRegraEE(exame, exameSalaId, professor, tipo, req.params.id);
+  const erroEE = await validarRegraEE(exame, exameSalaId, professor, tipo, req.params.id);
   if (erroEE) {
     return res.status(400).json({ erro: erroEE });
   }
 
   // Um professor não pode estar em períodos opostos no mesmo dia.
-  const conflito = db.prepare(`
+  const conflitoResult = await db.execute(`
     SELECT e.codigo, e.disciplina, s.nome AS sala_nome
     FROM vigilancias v
     JOIN exame_salas es ON es.id = v.exame_sala_id
@@ -1124,24 +1165,26 @@ app.put('/api/vigilancias/:id', (req, res) => {
         OR (e.hora_inicio < '12:00' AND ? >= '12:00')
         OR (e.hora_inicio >= '12:00' AND ? < '12:00')
       )
-  `).get(professorId, req.params.id, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio);
+  `, [professorId, req.params.id, exame.data, exame.hora_inicio, exame.hora_inicio, exame.hora_inicio]);
 
+  const conflito = conflitoResult.rows[0];
   if (conflito) {
     return res.status(400).json({
       erro: `Este professor já está atribuído ao exame ${conflito.codigo} — ${conflito.disciplina}, na sala ${conflito.sala_nome}, no período oposto do mesmo dia.`
     });
   }
 
-  const resultado = db.prepare(
-    'UPDATE vigilancias SET exame_sala_id = ?, professor_id = ?, tipo = ? WHERE id = ?'
-  ).run(exameSalaId, professorId, tipo, req.params.id);
+  const resultado = await db.execute(
+    'UPDATE vigilancias SET exame_sala_id = ?, professor_id = ?, tipo = ? WHERE id = ?',
+    [exameSalaId, professorId, tipo, req.params.id]
+  );
 
   res.json({ sucesso: true });
 });
 
 // Apagar uma vigilância específica
-app.delete('/api/vigilancias/:id', (req, res) => {
-  const resultado = db.prepare('DELETE FROM vigilancias WHERE id = ?').run(req.params.id);
+app.delete('/api/vigilancias/:id', async (req, res) => {
+  const resultado = await db.execute('DELETE FROM vigilancias WHERE id = ?', [req.params.id]);
   if (resultado.changes === 0) {
     return res.status(404).json({ erro: 'Vigilância não encontrada.' });
   }
@@ -1149,26 +1192,40 @@ app.delete('/api/vigilancias/:id', (req, res) => {
 });
 
 // Apagar todas as vigilâncias de um exame
-app.delete('/api/exames/:exameId/vigilancias', (req, res) => {
-  db.prepare(`
+app.delete('/api/exames/:exameId/vigilancias', async (req, res) => {
+  await db.execute(`
     DELETE FROM vigilancias
     WHERE exame_sala_id IN (SELECT id FROM exame_salas WHERE exame_id = ?)
-  `).run(req.params.exameId);
+  `, [req.params.exameId]);
   res.json({ sucesso: true });
 });
 
 // ==================== ESTATÍSTICAS ====================
 
-app.get('/api/estatisticas', (req, res) => {
-  const professores = db.prepare('SELECT COUNT(*) as total FROM professores').get().total;
-  const exames = db.prepare('SELECT COUNT(*) as total FROM exames').get().total;
-  const salas = db.prepare('SELECT COUNT(*) as total FROM salas').get().total;
-  const vigilancias = db.prepare('SELECT COUNT(*) as total FROM vigilancias').get().total;
-
-  res.json({ professores, exames, salas, vigilancias });
+app.get('/api/estatisticas', async (req, res) => {
+  const result = await db.execute(`
+    SELECT
+      (SELECT COUNT(*) FROM professores) as professores,
+      (SELECT COUNT(*) FROM exames) as exames,
+      (SELECT COUNT(*) FROM salas) as salas,
+      (SELECT COUNT(*) FROM vigilancias) as vigilancias
+  `);
+  
+  const row = result.rows[0];
+  res.json({
+    professores: row.professores,
+    exames: row.exames,
+    salas: row.salas,
+    vigilancias: row.vigilancias
+  });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Servidor a correr em http://localhost:${PORT}`);
-  console.log('Acessível na rede em http://<IP-da-escola>:' + PORT);
-});
+async function main() {
+  await initDatabase();
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Servidor a correr em http://localhost:${PORT}`);
+    console.log('Acessível na rede em http://<IP-da-escola>:' + PORT);
+  });
+}
+
+main();
