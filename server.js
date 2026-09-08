@@ -1,8 +1,15 @@
+require('dotenv').config();
+
 const express = require('express');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const path = require('path');
-const { db, initDatabase } = require('./database');
+const { getDb, initDatabase } = require('./database');
+
+// Criar wrapper para db que usa getDb() quando necessário
+const db = {
+  execute: (...args) => getDb().execute(...args)
+};
 
 const app = express();
 const PORT = 3000;
@@ -1228,4 +1235,30 @@ async function main() {
   });
 }
 
-main();
+// Inicializar base de dados e iniciar servidor
+let dbInitialized = false;
+
+// Middleware para garantir que DB está inicializada
+app.use(async (req, res, next) => {
+  if (!dbInitialized) {
+    try {
+      await initDatabase();
+      dbInitialized = true;
+    } catch (erro) {
+      console.error('Erro ao inicializar base de dados:', erro);
+      return res.status(500).json({ erro: 'Erro ao inicializar base de dados' });
+    }
+  }
+  next();
+});
+
+// Iniciar servidor apenas se não está em Vercel (Vercel exporta o app automaticamente)
+if (process.env.VERCEL !== '1' && !process.env.NOW_BUILDER) {
+  main().catch(erro => {
+    console.error('Erro ao iniciar servidor:', erro);
+    process.exit(1);
+  });
+}
+
+// Exportar para Vercel
+module.exports = app;

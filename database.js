@@ -1,16 +1,28 @@
-require('dotenv').config();
 const { createClient } = require("@libsql/client");
 
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL,
-  authToken: process.env.TURSO_AUTH_TOKEN,
-});
+let dbInstance = null;
+
+// Getter lazy-loaded para o db
+function getDb() {
+  if (!dbInstance) {
+    if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) {
+      throw new Error('Variáveis de ambiente TURSO_DATABASE_URL e TURSO_AUTH_TOKEN não estão definidas');
+    }
+    dbInstance = createClient({
+      url: process.env.TURSO_DATABASE_URL,
+      authToken: process.env.TURSO_AUTH_TOKEN,
+    });
+  }
+  return dbInstance;
+}
 
 // Função para inicializar a base de dados
 async function initDatabase() {
   try {
+    const client = getDb();
+    
     // Criar tabelas - cada uma separadamente pois Turso não permite múltiplas instruções
-    await db.execute(`
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS professores (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nome TEXT NOT NULL,
@@ -23,7 +35,7 @@ async function initDatabase() {
       )
     `);
 
-    await db.execute(`
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS exames (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         codigo TEXT NOT NULL,
@@ -39,7 +51,7 @@ async function initDatabase() {
       )
     `);
 
-    await db.execute(`
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS salas (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nome TEXT NOT NULL,
@@ -47,7 +59,7 @@ async function initDatabase() {
       )
     `);
 
-    await db.execute(`
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS exame_salas (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         exame_id INTEGER NOT NULL,
@@ -57,7 +69,7 @@ async function initDatabase() {
       )
     `);
 
-    await db.execute(`
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS vigilancias (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         exame_sala_id INTEGER NOT NULL,
@@ -68,7 +80,7 @@ async function initDatabase() {
       )
     `);
 
-    await db.execute(`
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS cargos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nome TEXT NOT NULL,
@@ -77,34 +89,34 @@ async function initDatabase() {
     `);
 
     // Verificar e adicionar colunas a exames
-    const colunasExamesResult = await db.execute('PRAGMA table_info(exames)');
+    const colunasExamesResult = await client.execute('PRAGMA table_info(exames)');
     const colunasExames = colunasExamesResult.rows;
     
     if (!colunasExames.some(coluna => coluna.name === 'ee')) {
-      await db.execute("ALTER TABLE exames ADD COLUMN ee TEXT NOT NULL DEFAULT ''");
+      await client.execute("ALTER TABLE exames ADD COLUMN ee TEXT NOT NULL DEFAULT ''");
     }
     if (!colunasExames.some(coluna => coluna.name === 'sp')) {
-      await db.execute("ALTER TABLE exames ADD COLUMN sp TEXT NOT NULL DEFAULT ''");
+      await client.execute("ALTER TABLE exames ADD COLUMN sp TEXT NOT NULL DEFAULT ''");
     }
     if (!colunasExames.some(coluna => coluna.name === 'ne')) {
-      await db.execute("ALTER TABLE exames ADD COLUMN ne TEXT NOT NULL DEFAULT ''");
+      await client.execute("ALTER TABLE exames ADD COLUMN ne TEXT NOT NULL DEFAULT ''");
     }
 
     // Verificar e adicionar colunas a professores
-    const colunasProfessoresResult = await db.execute('PRAGMA table_info(professores)');
+    const colunasProfessoresResult = await client.execute('PRAGMA table_info(professores)');
     const colunasProfessores = colunasProfessoresResult.rows;
     
     if (!colunasProfessores.some(coluna => coluna.name === 'cargo_id')) {
-      await db.execute('ALTER TABLE professores ADD COLUMN cargo_id INTEGER');
+      await client.execute('ALTER TABLE professores ADD COLUMN cargo_id INTEGER');
     }
     if (!colunasProfessores.some(coluna => coluna.name === 'email')) {
-      await db.execute('ALTER TABLE professores ADD COLUMN email TEXT');
+      await client.execute('ALTER TABLE professores ADD COLUMN email TEXT');
     }
     if (!colunasProfessores.some(coluna => coluna.name === 'disponivel')) {
-      await db.execute('ALTER TABLE professores ADD COLUMN disponivel INTEGER NOT NULL DEFAULT 1');
+      await client.execute('ALTER TABLE professores ADD COLUMN disponivel INTEGER NOT NULL DEFAULT 1');
     }
     if (!colunasProfessores.some(coluna => coluna.name === 'indisponibilidades')) {
-      await db.execute("ALTER TABLE professores ADD COLUMN indisponibilidades TEXT NOT NULL DEFAULT ''");
+      await client.execute("ALTER TABLE professores ADD COLUMN indisponibilidades TEXT NOT NULL DEFAULT ''");
     }
 
     // Inicializar cargos
@@ -122,27 +134,27 @@ async function initDatabase() {
       'Bibliotecária'
     ];
 
-    const maiorOrdemResult = await db.execute('SELECT COALESCE(MAX(ordem), 0) AS ordem FROM cargos');
+    const maiorOrdemResult = await client.execute('SELECT COALESCE(MAX(ordem), 0) AS ordem FROM cargos');
     const maiorOrdem = maiorOrdemResult.rows[0]?.ordem || 0;
 
     for (let i = 0; i < cargosIniciais.length; i++) {
       const nome = cargosIniciais[i];
-      await db.execute(
+      await client.execute(
         'INSERT INTO cargos (nome, ordem) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM cargos WHERE nome = ?)',
         [nome, Number(maiorOrdem) + i + 1, nome]
       );
     }
 
     // Atualizar tabela vigilancias se necessário
-    const tabelaVigilanciaResult = await db.execute(
+    const tabelaVigilanciaResult = await client.execute(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vigilancias'"
     );
 
     if (tabelaVigilanciaResult.rows.length > 0 && tabelaVigilanciaResult.rows[0].sql?.includes("'vigilante', 'suplente'")) {
       try {
-        await db.execute('BEGIN');
+        await client.execute('BEGIN');
         
-        await db.execute(`
+        await client.execute(`
           CREATE TABLE vigilancias_nova (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             exame_sala_id INTEGER NOT NULL,
@@ -153,7 +165,7 @@ async function initDatabase() {
           )
         `);
         
-        await db.execute(`
+        await client.execute(`
           INSERT INTO vigilancias_nova (id, exame_sala_id, professor_id, tipo)
           SELECT
             v.id,
@@ -173,13 +185,13 @@ async function initDatabase() {
           FROM vigilancias v
         `);
         
-        await db.execute('DROP TABLE vigilancias');
+        await client.execute('DROP TABLE vigilancias');
         
-        await db.execute('ALTER TABLE vigilancias_nova RENAME TO vigilancias');
+        await client.execute('ALTER TABLE vigilancias_nova RENAME TO vigilancias');
         
-        await db.execute('COMMIT');
+        await client.execute('COMMIT');
       } catch (erro) {
-        await db.execute('ROLLBACK');
+        await client.execute('ROLLBACK');
         console.error('Erro ao atualizar tabela vigilancias:', erro);
       }
     }
@@ -191,4 +203,5 @@ async function initDatabase() {
   }
 }
 
-module.exports = { db, initDatabase };
+// Exportar getDb e initDatabase para o servidor usar
+module.exports = { getDb, initDatabase };
