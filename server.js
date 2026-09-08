@@ -252,10 +252,12 @@ app.post('/api/professores', async (req, res) => {
   }
 
   const emailNormalizado = typeof email === 'string' ? email.trim() : '';
+  const disponivelNormalizado = disponivel === false || disponivel === 0 ? 0 : 1;
+  const indisponibilidadesNormalizadas = typeof indisponibilidades === 'string' ? indisponibilidades.trim() : '';
 
   const resultado = await db.execute(
-    'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email) VALUES (?, ?, ?, ?, ?)',
-    [nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null]
+    'INSERT INTO professores (nome, numero_grupo, disciplina, cargo_id, email, disponivel, indisponibilidades) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null, disponivelNormalizado, indisponibilidadesNormalizadas]
   );
 
   res.json({ sucesso: true, id: resultado.lastInsertRowid });
