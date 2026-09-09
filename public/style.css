@@ -1016,6 +1016,7 @@ tr:hover {
 
 .auth-card h2 { margin-top: 0; }
 .auth-form { display: grid; gap: 0.55rem; margin-top: 1.25rem; }
+.auth-form[hidden] { display: none; }
 .auth-form input { padding: 0.7rem; border: 1px solid #b8c1cc; border-radius: 6px; font: inherit; }
 .auth-link { margin-top: 1rem; border: 0; background: transparent; color: #1c5d99; text-decoration: underline; cursor: pointer; }
 .auth-error { min-height: 1.25rem; margin: 1rem 0 0; color: #b42318; }
