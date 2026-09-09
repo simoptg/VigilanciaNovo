@@ -1002,6 +1002,10 @@ tr:hover {
   background: rgba(16, 34, 54, 0.72);
 }
 
+.auth-overlay[hidden] {
+  display: none;
+}
+
 .auth-card {
   width: min(100%, 410px);
   padding: 2rem;
