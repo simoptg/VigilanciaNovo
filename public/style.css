@@ -1007,8 +1007,8 @@ tr:hover {
 }
 
 .auth-card {
-  width: min(100%, 410px);
-  padding: 2rem;
+  width: min(100%, 460px);
+  padding: 1.75rem 2rem;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
@@ -1020,3 +1020,20 @@ tr:hover {
 .auth-link { margin-top: 1rem; border: 0; background: transparent; color: #1c5d99; text-decoration: underline; cursor: pointer; }
 .auth-error { min-height: 1.25rem; margin: 1rem 0 0; color: #b42318; }
 .auth-logout { white-space: nowrap; }
+
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.user-status {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.user-status.active { background: #dff5e3; color: #1b6d32; }
+.user-status.inactive { background: #fbe3e3; color: #a12626; }

@@ -56,6 +56,7 @@
     <button class="nav-btn" data-tab="atribuicao">🔗 Atribuir Salas</button>
     <button class="nav-btn" data-tab="vigilancias">🛡️ Vigilâncias</button>
     <button class="nav-btn" data-tab="listagens">🖨️ Listagens</button>
+    <button class="nav-btn" data-tab="utilizadores">👤 Utilizadores</button>
   </nav>
 
   <main>
@@ -504,6 +505,27 @@
             </table>
           </div>
         </div>
+      </div>
+    </section>
+    <section id="tab-utilizadores" class="tab">
+      <h2>Utilizadores</h2>
+      <div class="card">
+        <h3>Criar administrador</h3>
+        <p class="hint">Os utilizadores criados aqui podem gerir toda a plataforma.</p>
+        <form id="form-utilizador" class="form-grid">
+          <div class="form-group"><label for="utilizador-nome">Nome</label><input id="utilizador-nome" type="text" required></div>
+          <div class="form-group"><label for="utilizador-email">Email</label><input id="utilizador-email" type="email" required></div>
+          <div class="form-group"><label for="utilizador-password">Senha temporaria</label><input id="utilizador-password" type="password" autocomplete="new-password" required></div>
+          <div class="form-group"><button type="submit" class="btn-primary">Criar utilizador</button></div>
+        </form>
+        <div id="resultado-utilizador" class="resultado"></div>
+      </div>
+      <div class="card">
+        <h3>Contas registadas</h3>
+        <div class="table-container"><table>
+          <thead><tr><th>Nome</th><th>Email</th><th>Estado</th><th>Ultimo acesso</th><th>Acoes</th></tr></thead>
+          <tbody id="tabela-utilizadores"></tbody>
+        </table></div>
       </div>
     </section>
   </main>

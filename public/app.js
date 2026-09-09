@@ -1673,13 +1673,65 @@ async function apagarVigilancia(id) {
 
 // ==================== INICIALIZAÇÃO ====================
 
+// ==================== UTILIZADORES ====================
+
+async function carregarUtilizadores() {
+  try {
+    const { users } = await api('/api/auth/users');
+    document.getElementById('tabela-utilizadores').innerHTML = users.map(user => `
+      <tr>
+        <td>${escaparHtml(user.nome)}</td>
+        <td>${escaparHtml(user.email)}</td>
+        <td>${user.is_active ? '<span class="user-status active">Ativo</span>' : '<span class="user-status inactive">Inativo</span>'}</td>
+        <td>${user.last_login ? escaparHtml(String(user.last_login).replace('T', ' ')) : 'Nunca'}</td>
+        <td class="user-actions">
+          <button class="btn-secondary btn-small" type="button" onclick="alternarUtilizador(${user.id}, ${user.is_active ? 'false' : 'true'})">${user.is_active ? 'Desativar' : 'Ativar'}</button>
+          <button class="btn-secondary btn-small" type="button" onclick="redefinirSenhaUtilizador(${user.id})">Redefinir senha</button>
+        </td>
+      </tr>`).join('');
+  } catch (erro) { console.error('Erro ao carregar utilizadores:', erro); }
+}
+
+document.getElementById('form-utilizador').addEventListener('submit', async event => {
+  event.preventDefault();
+  try {
+    await api('/api/auth/users', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nome: document.getElementById('utilizador-nome').value, email: document.getElementById('utilizador-email').value, password: document.getElementById('utilizador-password').value })
+    });
+    event.target.reset();
+    mostrarResultado('resultado-utilizador', 'Utilizador criado com sucesso.', 'sucesso');
+    mostrarToast('Utilizador criado com sucesso.', 'sucesso');
+    carregarUtilizadores();
+  } catch (erro) { mostrarResultado('resultado-utilizador', erro.message, 'erro'); }
+});
+
+async function alternarUtilizador(id, isActive) {
+  if (!confirm(`Pretende ${isActive ? 'ativar' : 'desativar'} este utilizador?`)) return;
+  try {
+    const resposta = await api('/api/auth/users/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_active: isActive }) });
+    mostrarToast(resposta.mensagem, 'sucesso');
+    carregarUtilizadores();
+  } catch (erro) { mostrarToast(erro.message, 'erro'); }
+}
+
+async function redefinirSenhaUtilizador(id) {
+  const password = prompt('Indique a nova senha temporaria (minimo 8 carateres, maiuscula, minuscula, numero e simbolo):');
+  if (!password) return;
+  try {
+    const resposta = await api('/api/auth/users/' + id + '/password', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+    mostrarToast(resposta.mensagem, 'sucesso');
+  } catch (erro) { mostrarToast(erro.message, 'erro'); }
+}
+
 async function inicializar() {
   await Promise.all([
     carregarEstatisticas(),
     carregarCargos(),
     carregarProfessores(),
     carregarExames(),
-    carregarSalas()
+    carregarSalas(),
+    carregarUtilizadores()
   ]);
   await carregarDiasListagemVigilancias();
 }

@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
-const { hashPassword, verifyPassword, generateAccessToken, generateRefreshToken, validatePassword, validateEmail, verifyToken, authenticateToken, sanitizeUser } = require('./auth');
+const { hashPassword, verifyPassword, generateAccessToken, generateRefreshToken, validatePassword, validateEmail, verifyToken, authenticateToken, requireAdmin, sanitizeUser } = require('./auth');
 
 let db = null;
 const attempts = new Map();
@@ -97,5 +97,47 @@ router.put('/change-password', authenticateToken, async (req, res) => {
   await db.execute({ sql: 'UPDATE users SET password = ? WHERE id = ?', args: [await hashPassword(newPassword), user.id] });
   await db.execute({ sql: "UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL", args: [user.id] });
   res.json({ mensagem: 'Senha alterada com sucesso.' });
+});
+
+// User management is restricted to administrators. All accounts are
+// administrators because the operational API is intentionally admin-only.
+router.get('/users', authenticateToken, requireAdmin, async (req, res) => {
+  const result = await db.execute('SELECT id, nome, email, role, is_active, created_at, last_login FROM users ORDER BY nome COLLATE NOCASE');
+  res.json({ users: result.rows.map(user => ({ ...user, id: Number(user.id), is_active: Number(user.is_active) })) });
+});
+router.post('/users', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const nome = typeof req.body.nome === 'string' ? req.body.nome.trim() : '';
+    const address = email(req.body.email);
+    const password = req.body.password;
+    if (!nome || !address || !password) return res.status(400).json({ erro: 'Nome, email e senha sao obrigatorios.' });
+    if (!validateEmail(address)) return res.status(400).json({ erro: 'Email invalido.' });
+    const strength = validatePassword(password);
+    if (!strength.isValid) return res.status(400).json({ erro: 'Senha fraca.', detalhes: strength.errors });
+    const existing = await db.execute({ sql: 'SELECT id FROM users WHERE email = ?', args: [address] });
+    if (existing.rows.length) return res.status(409).json({ erro: 'Email ja registado.' });
+    const result = await db.execute({ sql: "INSERT INTO users (nome, email, password, role) VALUES (?, ?, ?, 'admin')", args: [nome, address, await hashPassword(password)] });
+    res.status(201).json({ user: { id: Number(result.lastInsertRowid), nome, email: address, role: 'admin', is_active: 1 } });
+  } catch (error) { console.error('Erro ao criar utilizador:', error); res.status(500).json({ erro: 'Erro ao criar utilizador.' }); }
+});
+router.patch('/users/:id', authenticateToken, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const isActive = req.body.is_active === true || req.body.is_active === 1 ? 1 : 0;
+  if (!Number.isInteger(id)) return res.status(400).json({ erro: 'Utilizador invalido.' });
+  if (id === Number(req.user.id) && !isActive) return res.status(400).json({ erro: 'Nao pode desativar a sua propria conta.' });
+  const result = await db.execute({ sql: 'UPDATE users SET is_active = ? WHERE id = ?', args: [isActive, id] });
+  if (!result.changes) return res.status(404).json({ erro: 'Utilizador nao encontrado.' });
+  if (!isActive) await db.execute({ sql: "UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL", args: [id] });
+  res.json({ mensagem: isActive ? 'Utilizador ativado.' : 'Utilizador desativado.' });
+});
+router.put('/users/:id/password', authenticateToken, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const password = req.body.password;
+  const strength = validatePassword(password || '');
+  if (!Number.isInteger(id) || !strength.isValid) return res.status(400).json({ erro: 'Senha invalida.', detalhes: strength.errors });
+  const result = await db.execute({ sql: 'UPDATE users SET password = ? WHERE id = ?', args: [await hashPassword(password), id] });
+  if (!result.changes) return res.status(404).json({ erro: 'Utilizador nao encontrado.' });
+  await db.execute({ sql: "UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL", args: [id] });
+  res.json({ mensagem: 'Senha redefinida. As sessoes anteriores foram terminadas.' });
 });
 module.exports = { router, setDb };
