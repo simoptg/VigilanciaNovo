@@ -1687,6 +1687,7 @@ async function carregarUtilizadores() {
         <td class="user-actions">${user.is_protected
           ? '<span class="user-protected">Administrador principal</span>'
           : `<button class="btn-secondary btn-small" type="button" onclick="alternarUtilizador(${user.id}, ${user.is_active ? 'false' : 'true'})">${user.is_active ? 'Desativar' : 'Ativar'}</button>
+             <button class="btn-secondary btn-small" type="button" onclick="definirAdministradorPrincipal(${user.id})">Tornar principal</button>
              <button class="btn-danger btn-small" type="button" onclick="removerUtilizador(${user.id})">Remover</button>`}
           <button class="btn-secondary btn-small" type="button" onclick="redefinirSenhaUtilizador(${user.id})">Redefinir senha</button>
         </td>
@@ -1730,6 +1731,15 @@ async function removerUtilizador(id) {
   if (!confirm('Tem a certeza que pretende remover este utilizador? Esta acao nao pode ser anulada.')) return;
   try {
     const resposta = await api('/api/auth/users/' + id, { method: 'DELETE' });
+    mostrarToast(resposta.mensagem, 'sucesso');
+    carregarUtilizadores();
+  } catch (erro) { mostrarToast(erro.message, 'erro'); }
+}
+
+async function definirAdministradorPrincipal(id) {
+  if (!confirm('Pretende transferir a protecao de administrador principal para esta conta?')) return;
+  try {
+    const resposta = await api('/api/auth/users/' + id + '/primary', { method: 'PATCH' });
     mostrarToast(resposta.mensagem, 'sucesso');
     carregarUtilizadores();
   } catch (erro) { mostrarToast(erro.message, 'erro'); }

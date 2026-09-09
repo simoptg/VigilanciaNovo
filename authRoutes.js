@@ -14,7 +14,7 @@ function key(req, address) { return `${req.ip}:${address}`; }
 function blocked(id) { const entry = attempts.get(id); if (!entry || entry.until < Date.now()) { attempts.delete(id); return false; } return entry.count >= MAX_ATTEMPTS; }
 function failure(id) { const entry = attempts.get(id); if (!entry || entry.until < Date.now()) attempts.set(id, { count: 1, until: Date.now() + WINDOW }); else entry.count += 1; }
 async function protectedAdminId() {
-  const result = await db.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1");
+  const result = await db.execute("SELECT id FROM users WHERE is_primary_admin = 1 LIMIT 1");
   return result.rows[0] ? Number(result.rows[0].id) : null;
 }
 async function issueTokens(user) {
@@ -46,6 +46,9 @@ router.post('/register', async (req, res) => {
     const existing = await db.execute({ sql: 'SELECT id FROM users WHERE email = ?', args: [address] });
     if (existing.rows.length) return res.status(409).json({ erro: 'Email ja registado.' });
     const result = await db.execute({ sql: "INSERT INTO users (nome, email, password, role) VALUES (?, ?, ?, 'admin')", args: [nome, address, await hashPassword(password)] });
+    if (Number(count.rows[0].total) === 0) {
+      await db.execute({ sql: 'UPDATE users SET is_primary_admin = 1 WHERE id = ?', args: [Number(result.lastInsertRowid)] });
+    }
     // libSQL/Turso devolve lastInsertRowid como BigInt, que nao pode ser
     // serializado no payload JSON de um JWT.
     const user = { id: Number(result.lastInsertRowid), nome, email: address, role: 'admin' };
@@ -145,6 +148,18 @@ router.put('/users/:id/password', authenticateToken, requireAdmin, async (req, r
   if (!result.changes) return res.status(404).json({ erro: 'Utilizador nao encontrado.' });
   await db.execute({ sql: "UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL", args: [id] });
   res.json({ mensagem: 'Senha redefinida. As sessoes anteriores foram terminadas.' });
+});
+router.patch('/users/:id/primary', authenticateToken, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const currentPrimaryId = await protectedAdminId();
+  if (Number(req.user.id) !== currentPrimaryId) return res.status(403).json({ erro: 'Apenas o administrador principal pode transferir esta funcao.' });
+  if (!Number.isInteger(id)) return res.status(400).json({ erro: 'Utilizador invalido.' });
+  if (id === currentPrimaryId) return res.json({ mensagem: 'Este utilizador ja e o administrador principal.' });
+  const result = await db.execute({ sql: "SELECT id FROM users WHERE id = ? AND role = 'admin' AND is_active = 1", args: [id] });
+  if (!result.rows.length) return res.status(400).json({ erro: 'Escolha um administrador ativo.' });
+  await db.execute({ sql: 'UPDATE users SET is_primary_admin = 0 WHERE is_primary_admin = 1', args: [] });
+  await db.execute({ sql: 'UPDATE users SET is_primary_admin = 1 WHERE id = ?', args: [id] });
+  res.json({ mensagem: 'Administrador principal atualizado.' });
 });
 router.delete('/users/:id', authenticateToken, requireAdmin, async (req, res) => {
   const id = Number(req.params.id);

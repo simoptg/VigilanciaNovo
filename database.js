@@ -115,6 +115,18 @@ async function initDatabase() {
     `);
     await client.execute('CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id)');
 
+    const userColumns = (await client.execute('PRAGMA table_info(users)')).rows;
+    if (!userColumns.some(column => column.name === 'is_primary_admin')) {
+      await client.execute('ALTER TABLE users ADD COLUMN is_primary_admin INTEGER NOT NULL DEFAULT 0');
+    }
+    // Preserve the oldest administrator as the protected account when
+    // upgrading an existing installation.
+    await client.execute(`
+      UPDATE users SET is_primary_admin = 1
+      WHERE id = (SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1)
+        AND NOT EXISTS (SELECT 1 FROM users WHERE is_primary_admin = 1)
+    `);
+
     // Verificar e adicionar colunas a exames
     const colunasExamesResult = await client.execute('PRAGMA table_info(exames)');
     const colunasExames = colunasExamesResult.rows;
