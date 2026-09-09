@@ -1,5 +1,59 @@
 // ==================== UTILITÁRIOS ====================
 
+let accessToken = sessionStorage.getItem('accessToken') || '';
+let refreshToken = sessionStorage.getItem('refreshToken') || '';
+
+function setSession(tokens) {
+  accessToken = tokens.accessToken;
+  refreshToken = tokens.refreshToken;
+  sessionStorage.setItem('accessToken', accessToken);
+  sessionStorage.setItem('refreshToken', refreshToken);
+}
+function clearSession() {
+  accessToken = ''; refreshToken = '';
+  sessionStorage.removeItem('accessToken'); sessionStorage.removeItem('refreshToken');
+  document.getElementById('btn-logout').hidden = true;
+  document.getElementById('auth-overlay').hidden = false;
+}
+function showAuthError(message = '') { document.getElementById('auth-error').textContent = message; }
+function showLogin() {
+  document.getElementById('auth-title').textContent = 'Iniciar sessao';
+  document.getElementById('auth-description').textContent = 'Use a sua conta de administrador para aceder a plataforma.';
+  document.getElementById('form-login').hidden = false; document.getElementById('form-register').hidden = true;
+  document.getElementById('btn-show-register').hidden = false; document.getElementById('btn-show-login').hidden = true; showAuthError();
+}
+function showRegister() {
+  document.getElementById('auth-title').textContent = 'Configurar a primeira conta';
+  document.getElementById('auth-description').textContent = 'Esta opcao funciona apenas enquanto nao existir um administrador.';
+  document.getElementById('form-login').hidden = true; document.getElementById('form-register').hidden = false;
+  document.getElementById('btn-show-register').hidden = true; document.getElementById('btn-show-login').hidden = false; showAuthError();
+}
+async function refreshSession() {
+  if (!refreshToken) return false;
+  const response = await fetch('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }) });
+  const data = await response.json(); if (!response.ok) return false; setSession(data.tokens); return true;
+}
+async function startAuthenticatedApp() {
+  document.getElementById('auth-overlay').hidden = true; document.getElementById('btn-logout').hidden = false; await inicializar();
+}
+document.getElementById('btn-show-register').addEventListener('click', showRegister);
+document.getElementById('btn-show-login').addEventListener('click', showLogin);
+document.getElementById('form-login').addEventListener('submit', async event => {
+  event.preventDefault(); showAuthError();
+  const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: document.getElementById('login-email').value, password: document.getElementById('login-password').value }) });
+  const data = await response.json(); if (!response.ok) return showAuthError(data.erro || 'Nao foi possivel iniciar sessao.');
+  setSession(data.tokens); event.target.reset(); await startAuthenticatedApp();
+});
+document.getElementById('form-register').addEventListener('submit', async event => {
+  event.preventDefault(); showAuthError();
+  const response = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: document.getElementById('register-name').value, email: document.getElementById('register-email').value, password: document.getElementById('register-password').value, confirmPassword: document.getElementById('register-password-confirm').value }) });
+  const data = await response.json(); if (!response.ok) return showAuthError(data.erro || 'Nao foi possivel criar a conta.');
+  setSession(data.tokens); event.target.reset(); await startAuthenticatedApp();
+});
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ refreshToken }) }); } finally { clearSession(); showLogin(); }
+});
+
 function mostrarToast(mensagem, tipo = '') {
   const toast = document.getElementById('toast');
   toast.textContent = mensagem;
@@ -67,9 +121,16 @@ function formatarData(data) {
 
 async function api(url, opcoes = {}) {
   try {
-    const resposta = await fetch(url, opcoes);
+    const headers = new Headers(opcoes.headers || {});
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    let resposta = await fetch(url, { ...opcoes, headers });
+    if (resposta.status === 401 && url !== '/api/auth/refresh' && await refreshSession()) {
+      headers.set('Authorization', `Bearer ${accessToken}`);
+      resposta = await fetch(url, { ...opcoes, headers });
+    }
     const dados = await resposta.json();
     if (!resposta.ok) {
+      if (resposta.status === 401 || resposta.status === 403) clearSession();
       const mensagem = dados.erro || 'Erro desconhecido';
       registarAlertaDashboard(mensagem, url);
       throw new Error(mensagem);
@@ -155,6 +216,7 @@ document.getElementById('form-importar').addEventListener('submit', async (e) =>
   try {
     const resposta = await fetch('/api/professores/importar', {
       method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
       body: formData
     });
     const dados = await resposta.json();
@@ -1465,7 +1527,7 @@ function abrirModalEditarVigilancia(id, vig) {
 
   // Preencher salas
   const exameId = document.getElementById('select-exame-vigilancias').value;
-  fetch(`/api/exames/${exameId}/salas`).then(r => r.json()).then(salas => {
+  api(`/api/exames/${exameId}/salas`).then(salas => {
     const selectSala = document.getElementById('editar-vigilancia-sala');
     selectSala.innerHTML = '<option value="">— Selecionar sala —</option>' +
       salas.map(s => `<option value="${s.exame_sala_id}">${s.nome} (${s.capacidade} lugares)</option>`).join('');
@@ -1476,8 +1538,8 @@ function abrirModalEditarVigilancia(id, vig) {
 
   // Preencher professores
   Promise.all([
-    fetch(`/api/exames/${exameId}`).then(r => r.json()),
-    fetch('/api/professores').then(r => r.json())
+    api(`/api/exames/${exameId}`),
+    api('/api/professores')
   ]).then(([exame, professores]) => {
     // Filtrar professores que não pertencem ao grupo disciplinar do exame
     const numeroGrupoExame = parseInt(exame.numero_grupo);
@@ -1622,4 +1684,10 @@ async function inicializar() {
   await carregarDiasListagemVigilancias();
 }
 
-inicializar();
+if (accessToken) {
+  fetch('/api/auth/me', { headers: { Authorization: `Bearer ${accessToken}` } })
+    .then(response => response.ok ? startAuthenticatedApp() : refreshSession().then(ok => ok ? startAuthenticatedApp() : clearSession()))
+    .catch(clearSession);
+} else {
+  showLogin();
+}

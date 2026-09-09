@@ -991,3 +991,28 @@ tr:hover {
   padding: 0;
   box-shadow: none;
 }
+
+.auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(16, 34, 54, 0.72);
+}
+
+.auth-card {
+  width: min(100%, 410px);
+  padding: 2rem;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
+}
+
+.auth-card h2 { margin-top: 0; }
+.auth-form { display: grid; gap: 0.55rem; margin-top: 1.25rem; }
+.auth-form input { padding: 0.7rem; border: 1px solid #b8c1cc; border-radius: 6px; font: inherit; }
+.auth-link { margin-top: 1rem; border: 0; background: transparent; color: #1c5d99; text-decoration: underline; cursor: pointer; }
+.auth-error { min-height: 1.25rem; margin: 1rem 0 0; color: #b42318; }
+.auth-logout { white-space: nowrap; }

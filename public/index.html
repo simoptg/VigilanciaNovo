@@ -16,7 +16,36 @@
         <p class="subtitle">Escola Secundária D. João II</p>
       </div>
     </div>
+    <button id="btn-logout" class="btn-secondary auth-logout" type="button" hidden>Terminar sessao</button>
   </header>
+
+  <div id="auth-overlay" class="auth-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <h2 id="auth-title">Iniciar sessao</h2>
+      <p id="auth-description">Use a sua conta de administrador para aceder a plataforma.</p>
+      <form id="form-login" class="auth-form">
+        <label for="login-email">Email</label>
+        <input id="login-email" type="email" autocomplete="email" required>
+        <label for="login-password">Senha</label>
+        <input id="login-password" type="password" autocomplete="current-password" required>
+        <button class="btn-primary" type="submit">Entrar</button>
+      </form>
+      <form id="form-register" class="auth-form" hidden>
+        <label for="register-name">Nome</label>
+        <input id="register-name" type="text" autocomplete="name" required>
+        <label for="register-email">Email</label>
+        <input id="register-email" type="email" autocomplete="email" required>
+        <label for="register-password">Senha</label>
+        <input id="register-password" type="password" autocomplete="new-password" required>
+        <label for="register-password-confirm">Confirmar senha</label>
+        <input id="register-password-confirm" type="password" autocomplete="new-password" required>
+        <button class="btn-primary" type="submit">Criar primeira conta</button>
+      </form>
+      <button id="btn-show-register" class="auth-link" type="button">Criar a primeira conta</button>
+      <button id="btn-show-login" class="auth-link" type="button" hidden>Voltar ao login</button>
+      <p id="auth-error" class="auth-error" role="alert"></p>
+    </div>
+  </div>
 
   <nav>
     <button class="nav-btn active" data-tab="dashboard">📊 Dashboard</button>

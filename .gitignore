@@ -1,4 +1,5 @@
 node_modules/
+.env
 vigilancias.db
 npm-install.log
 server.log

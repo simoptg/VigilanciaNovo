@@ -52,6 +52,16 @@ npm install
 npm start
 ```
 
+Em producao, defina uma chave longa e aleatoria no ficheiro `.env` antes de
+iniciar. Nunca a guarde no Git:
+
+```env
+JWT_SECRET=cole-aqui-uma-chave-aleatoria-com-pelo-menos-32-bytes
+```
+
+Se a API tiver de ser chamada a partir de outro dominio, defina tambem
+`CORS_ORIGIN` com os dominios permitidos, separados por virgulas.
+
 Depois, abre no navegador:
 
 - http://localhost:3000

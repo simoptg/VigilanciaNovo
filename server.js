@@ -5,6 +5,8 @@ const multer = require('multer');
 const XLSX = require('xlsx');
 const path = require('path');
 const { getDb, initDatabase } = require('./database');
+const { authenticateToken, requireAdmin } = require('./auth');
+const { router: authRouter, setDb: setAuthDb } = require('./authRoutes');
 
 // Criar wrapper para db que usa getDb() quando necessário
 const db = {
@@ -16,17 +18,40 @@ const PORT = process.env.PORT || 3000;
 
 // Configuração de CORS
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+  const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map(origin => origin.trim()).filter(Boolean);
+  if (req.headers.origin && allowedOrigins.includes(req.headers.origin)) {
+    res.header('Access-Control-Allow-Origin', req.headers.origin);
+    res.header('Vary', 'Origin');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
   if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
+    return allowedOrigins.includes(req.headers.origin) ? res.sendStatus(204) : res.sendStatus(403);
   }
   next();
 });
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+let dbInitialized = false;
+app.use(async (req, res, next) => {
+  if (!dbInitialized) {
+    try {
+      await initDatabase();
+      dbInitialized = true;
+    } catch (erro) {
+      console.error('Erro ao inicializar base de dados:', erro);
+      return res.status(500).json({ erro: 'Erro ao inicializar base de dados' });
+    }
+  }
+  next();
+});
+
+// Configurar rotas de autenticação
+setAuthDb(db);
+app.use('/api/auth', authRouter);
+app.use('/api', authenticateToken, requireAdmin);
 
 // Configuração do multer para upload de ficheiros
 const upload = multer({
@@ -1229,6 +1254,7 @@ app.get('/api/estatisticas', async (req, res) => {
 
 async function main() {
   await initDatabase();
+  dbInitialized = true;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Servidor a correr em http://localhost:${PORT}`);
     console.log('Acessível na rede em http://<IP-da-escola>:' + PORT);
@@ -1236,22 +1262,6 @@ async function main() {
 }
 
 // Inicializar base de dados e iniciar servidor
-let dbInitialized = false;
-
-// Middleware para garantir que DB está inicializada
-app.use(async (req, res, next) => {
-  if (!dbInitialized) {
-    try {
-      await initDatabase();
-      dbInitialized = true;
-    } catch (erro) {
-      console.error('Erro ao inicializar base de dados:', erro);
-      return res.status(500).json({ erro: 'Erro ao inicializar base de dados' });
-    }
-  }
-  next();
-});
-
 // Iniciar servidor apenas se não está em Vercel (Vercel exporta o app automaticamente)
 if (process.env.VERCEL !== '1' && !process.env.NOW_BUILDER) {
   main().catch(erro => {
