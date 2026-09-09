@@ -42,7 +42,9 @@ router.post('/register', async (req, res) => {
     const existing = await db.execute({ sql: 'SELECT id FROM users WHERE email = ?', args: [address] });
     if (existing.rows.length) return res.status(409).json({ erro: 'Email ja registado.' });
     const result = await db.execute({ sql: "INSERT INTO users (nome, email, password, role) VALUES (?, ?, ?, 'admin')", args: [nome, address, await hashPassword(password)] });
-    const user = { id: result.lastInsertRowid, nome, email: address, role: 'admin' };
+    // libSQL/Turso devolve lastInsertRowid como BigInt, que nao pode ser
+    // serializado no payload JSON de um JWT.
+    const user = { id: Number(result.lastInsertRowid), nome, email: address, role: 'admin' };
     res.status(201).json({ mensagem: 'Conta criada com sucesso.', user, tokens: await issueTokens(user) });
   } catch (error) { console.error('Erro no registo:', error); res.status(500).json({ erro: 'Erro ao registar utilizador.' }); }
 });
