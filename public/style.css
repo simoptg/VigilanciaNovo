@@ -1038,3 +1038,4 @@ tr:hover {
 
 .user-status.active { background: #dff5e3; color: #1b6d32; }
 .user-status.inactive { background: #fbe3e3; color: #a12626; }
+.user-protected { color: #5a4b00; font-size: 0.85rem; font-weight: 600; }

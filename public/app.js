@@ -1684,8 +1684,10 @@ async function carregarUtilizadores() {
         <td>${escaparHtml(user.email)}</td>
         <td>${user.is_active ? '<span class="user-status active">Ativo</span>' : '<span class="user-status inactive">Inativo</span>'}</td>
         <td>${user.last_login ? escaparHtml(String(user.last_login).replace('T', ' ')) : 'Nunca'}</td>
-        <td class="user-actions">
-          <button class="btn-secondary btn-small" type="button" onclick="alternarUtilizador(${user.id}, ${user.is_active ? 'false' : 'true'})">${user.is_active ? 'Desativar' : 'Ativar'}</button>
+        <td class="user-actions">${user.is_protected
+          ? '<span class="user-protected">Administrador principal</span>'
+          : `<button class="btn-secondary btn-small" type="button" onclick="alternarUtilizador(${user.id}, ${user.is_active ? 'false' : 'true'})">${user.is_active ? 'Desativar' : 'Ativar'}</button>
+             <button class="btn-danger btn-small" type="button" onclick="removerUtilizador(${user.id})">Remover</button>`}
           <button class="btn-secondary btn-small" type="button" onclick="redefinirSenhaUtilizador(${user.id})">Redefinir senha</button>
         </td>
       </tr>`).join('');
@@ -1721,6 +1723,15 @@ async function redefinirSenhaUtilizador(id) {
   try {
     const resposta = await api('/api/auth/users/' + id + '/password', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
     mostrarToast(resposta.mensagem, 'sucesso');
+  } catch (erro) { mostrarToast(erro.message, 'erro'); }
+}
+
+async function removerUtilizador(id) {
+  if (!confirm('Tem a certeza que pretende remover este utilizador? Esta acao nao pode ser anulada.')) return;
+  try {
+    const resposta = await api('/api/auth/users/' + id, { method: 'DELETE' });
+    mostrarToast(resposta.mensagem, 'sucesso');
+    carregarUtilizadores();
   } catch (erro) { mostrarToast(erro.message, 'erro'); }
 }
 

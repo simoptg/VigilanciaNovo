@@ -13,6 +13,10 @@ function email(value) { return typeof value === 'string' ? value.trim().toLowerC
 function key(req, address) { return `${req.ip}:${address}`; }
 function blocked(id) { const entry = attempts.get(id); if (!entry || entry.until < Date.now()) { attempts.delete(id); return false; } return entry.count >= MAX_ATTEMPTS; }
 function failure(id) { const entry = attempts.get(id); if (!entry || entry.until < Date.now()) attempts.set(id, { count: 1, until: Date.now() + WINDOW }); else entry.count += 1; }
+async function protectedAdminId() {
+  const result = await db.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1");
+  return result.rows[0] ? Number(result.rows[0].id) : null;
+}
 async function issueTokens(user) {
   const accessToken = generateAccessToken(user);
   const refreshToken = generateRefreshToken(user);
@@ -103,7 +107,8 @@ router.put('/change-password', authenticateToken, async (req, res) => {
 // administrators because the operational API is intentionally admin-only.
 router.get('/users', authenticateToken, requireAdmin, async (req, res) => {
   const result = await db.execute('SELECT id, nome, email, role, is_active, created_at, last_login FROM users ORDER BY nome COLLATE NOCASE');
-  res.json({ users: result.rows.map(user => ({ ...user, id: Number(user.id), is_active: Number(user.is_active) })) });
+  const protectedId = await protectedAdminId();
+  res.json({ users: result.rows.map(user => ({ ...user, id: Number(user.id), is_active: Number(user.is_active), is_protected: Number(user.id) === protectedId })) });
 });
 router.post('/users', authenticateToken, requireAdmin, async (req, res) => {
   try {
@@ -124,6 +129,7 @@ router.patch('/users/:id', authenticateToken, requireAdmin, async (req, res) => 
   const id = Number(req.params.id);
   const isActive = req.body.is_active === true || req.body.is_active === 1 ? 1 : 0;
   if (!Number.isInteger(id)) return res.status(400).json({ erro: 'Utilizador invalido.' });
+  if (id === await protectedAdminId()) return res.status(400).json({ erro: 'A conta de administrador principal nao pode ser desativada.' });
   if (id === Number(req.user.id) && !isActive) return res.status(400).json({ erro: 'Nao pode desativar a sua propria conta.' });
   const result = await db.execute({ sql: 'UPDATE users SET is_active = ? WHERE id = ?', args: [isActive, id] });
   if (!result.changes) return res.status(404).json({ erro: 'Utilizador nao encontrado.' });
@@ -139,5 +145,16 @@ router.put('/users/:id/password', authenticateToken, requireAdmin, async (req, r
   if (!result.changes) return res.status(404).json({ erro: 'Utilizador nao encontrado.' });
   await db.execute({ sql: "UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL", args: [id] });
   res.json({ mensagem: 'Senha redefinida. As sessoes anteriores foram terminadas.' });
+});
+router.delete('/users/:id', authenticateToken, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ erro: 'Utilizador invalido.' });
+  if (id === await protectedAdminId()) return res.status(400).json({ erro: 'A conta de administrador principal nao pode ser removida.' });
+  if (id === Number(req.user.id)) return res.status(400).json({ erro: 'Nao pode remover a sua propria conta.' });
+  const existing = await db.execute({ sql: 'SELECT id FROM users WHERE id = ?', args: [id] });
+  if (!existing.rows.length) return res.status(404).json({ erro: 'Utilizador nao encontrado.' });
+  await db.execute({ sql: 'DELETE FROM refresh_tokens WHERE user_id = ?', args: [id] });
+  await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [id] });
+  res.json({ mensagem: 'Utilizador removido.' });
 });
 module.exports = { router, setDb };
