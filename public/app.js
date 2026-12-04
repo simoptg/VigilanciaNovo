@@ -848,7 +848,7 @@ function preencherTabelaListagem(elementoId, vigilancias) {
 
   tbody.innerHTML = vigilancias.map(vigilancia => `
     <tr>
-      <td><strong>${escaparHtml(vigilancia.exame_codigo)}</strong><small>${escaparHtml(vigilancia.exame_disciplina)}</small></td>
+      <td>${vigilancia.data ? `<small>${formatarData(vigilancia.data)}</small>` : ''}<strong>${escaparHtml(vigilancia.exame_codigo)}</strong><small>${escaparHtml(vigilancia.exame_disciplina)}</small></td>
       <td>${formatarHorarioListagem(vigilancia)}</td>
       <td>${escaparHtml(vigilancia.sala_nome)}</td>
       <td>${escaparHtml(vigilancia.professor_nome)}<small>(${vigilancia.professor_grupo} · ${escaparHtml(vigilancia.professor_disciplina)})</small></td>
@@ -920,6 +920,7 @@ async function carregarDiasListagemVigilancias() {
     selectData.innerHTML = '<option value="">Selecione um dia</option>' +
       diasOrdenados.map(data => `<option value="${data}">${formatarData(data)}</option>`).join('');
     selectData.value = diasOrdenados[0];
+    atualizarControlosPeriodoListagem();
     await carregarListagemVigilancias();
   } catch (erro) {
     mostrarResultado('resultado-listagem', '❌ ' + erro.message, 'erro');
@@ -942,21 +943,34 @@ function popularSelectDocentesListagem(listagem) {
 }
 
 async function carregarListagemVigilancias() {
+  const periodo = document.getElementById('listagem-periodo').value;
   const data = document.getElementById('listagem-data').value;
+  const dataInicio = document.getElementById('listagem-data-inicio').value;
+  const dataFim = document.getElementById('listagem-data-fim').value;
   const professorId = document.getElementById('listagem-professor').value;
 
-  if (!data) {
+  if (periodo === 'dia' && !data) {
     mostrarResultado('resultado-listagem', 'Selecione o dia que pretende listar.', 'erro');
+    return;
+  }
+  if (periodo === 'intervalo' && (!dataInicio || !dataFim || dataInicio > dataFim)) {
+    mostrarResultado('resultado-listagem', 'Indique um intervalo de datas válido.', 'erro');
     return;
   }
 
   try {
-    const params = new URLSearchParams({ data });
+    const params = new URLSearchParams({ periodo });
+    if (periodo === 'dia') params.set('data', data);
+    if (periodo === 'intervalo') {
+      params.set('dataInicio', dataInicio);
+      params.set('dataFim', dataFim);
+    }
     if (professorId) params.set('professorId', professorId);
 
     const listagem = await api(`/api/listagens-vigilancias?${params.toString()}`);
     listagemAtual = listagem;
-    document.getElementById('listagem-data-titulo').textContent = formatarData(data);
+    const tituloPeriodo = periodo === 'todos' ? 'Todos os dias' : periodo === 'dia' ? formatarData(data) : `${formatarData(dataInicio)} a ${formatarData(dataFim)}`;
+    document.getElementById('listagem-data-titulo').textContent = tituloPeriodo;
 
     popularSelectDocentesListagem(listagem);
     preencherTabelaListagem('tabela-listagem-vigilantes', listagem.vigilantes);
@@ -967,19 +981,31 @@ async function carregarListagemVigilancias() {
 
     const total = listagem.vigilantes.length + listagem.suplentes.length;
     if (total === 0) {
-      mostrarResultado('resultado-listagem', `Nenhuma vigilância encontrada para ${formatarData(data)}${professorId ? ' para o docente selecionado' : ''}.`, 'erro');
+      mostrarResultado('resultado-listagem', `Nenhuma vigilância encontrada para ${tituloPeriodo}${professorId ? ' para o docente selecionado' : ''}.`, 'erro');
       return;
     }
 
     const docenteLabel = professorId ? ` para ${listagem.por_docente[0]?.professor_nome || 'o docente selecionado'}` : '';
-    mostrarResultado('resultado-listagem', `${total} vigilância(s) encontrada(s) para ${formatarData(data)}${docenteLabel}.`, 'sucesso');
+    mostrarResultado('resultado-listagem', `${total} vigilância(s) encontrada(s) para ${tituloPeriodo}${docenteLabel}.`, 'sucesso');
   } catch (erro) {
     mostrarResultado('resultado-listagem', '❌ ' + erro.message, 'erro');
   }
 }
 
+function atualizarControlosPeriodoListagem() {
+  const periodo = document.getElementById('listagem-periodo').value;
+  const eDia = periodo === 'dia';
+  const eIntervalo = periodo === 'intervalo';
+  document.getElementById('listagem-data').hidden = !eDia;
+  document.getElementById('label-listagem-data').hidden = !eDia;
+  ['listagem-data-inicio', 'listagem-data-fim', 'label-listagem-inicio', 'label-listagem-fim']
+    .forEach(id => { document.getElementById(id).hidden = !eIntervalo; });
+}
 document.getElementById('btn-carregar-listagem').addEventListener('click', carregarListagemVigilancias);
+document.getElementById('listagem-periodo').addEventListener('change', () => { atualizarControlosPeriodoListagem(); carregarListagemVigilancias(); });
 document.getElementById('listagem-data').addEventListener('change', carregarListagemVigilancias);
+document.getElementById('listagem-data-inicio').addEventListener('change', carregarListagemVigilancias);
+document.getElementById('listagem-data-fim').addEventListener('change', carregarListagemVigilancias);
 document.getElementById('listagem-professor').addEventListener('change', carregarListagemVigilancias);
 document.getElementById('btn-imprimir-listagem').addEventListener('click', () => window.print());
 document.querySelectorAll('.listagem-tab').forEach(tab => {

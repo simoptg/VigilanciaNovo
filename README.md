@@ -103,9 +103,9 @@ Professores marcados como indisponíveis, ou com uma indisponibilidade correspon
 
 ### Listagens / Serviço de vigilâncias
 
-No separador **Listagens**, o campo **Dia** apresenta apenas os dias que têm vigilâncias atribuídas — não é possível escolher um dia sem vigilâncias. Ao selecionar um dia, a listagem é carregada automaticamente.
+No separador **Listagens**, pode consultar **um dia** (o seletor apresenta apenas dias com vigilâncias atribuídas), **todos os dias** ou um intervalo **entre datas**.
 
-O seletor **Docente** permite filtrar a listagem por um único docente ou apresentar **Todos os docentes**. O filtro afeta as folhas de assinatura e as estatísticas.
+O seletor **Docente** permite filtrar a listagem por um único docente ou apresentar **Todos os docentes**. O filtro afeta as folhas de assinatura e as estatísticas. Nas listagens de vários dias, a data aparece em cada linha.
 
 O sistema apresenta duas folhas separadas:
 
@@ -114,7 +114,7 @@ O sistema apresenta duas folhas separadas:
 
 Cada linha inclui o exame, horário, sala e o nome do professor, acompanhado por baixo em letras pequenas do número do grupo e da disciplina entre parêntesis — por exemplo, `(500 · Matemática A)` — além do espaço para assinatura. Use **Imprimir / Guardar PDF** e escolha **Guardar como PDF** no diálogo de impressão do navegador. A impressão é formatada para **A4 vertical**.
 
-Na vista **Estatísticas por docente**, são apresentados o total de vigilâncias do dia, a separação entre funções de vigilante e suplente, o número de exames e salas envolvidos, o número de docentes e a média de vigilâncias por docente. Esta vista também pode ser impressa ou guardada em PDF e respeita igualmente o filtro por docente selecionado.
+Na vista **Estatísticas por docente**, são apresentados o total de vigilâncias do período selecionado, a separação entre funções de vigilante e suplente, o número de exames e salas envolvidos, o número de docentes e a média de vigilâncias por docente. Esta vista também pode ser impressa ou guardada em PDF e respeita igualmente o filtro por docente selecionado.
 
 ### Distribuição de vigilâncias
 

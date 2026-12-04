@@ -919,11 +919,17 @@ app.get('/api/listagens-vigilancias/dias', async (req, res) => {
 
 // Listagem diária para assinatura dos vigilantes e suplentes
 app.get('/api/listagens-vigilancias', async (req, res) => {
+  const periodo = req.query.periodo === 'todos' || req.query.periodo === 'intervalo' ? req.query.periodo : 'dia';
   const data = typeof req.query.data === 'string' ? req.query.data.trim() : '';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) {
-    return res.status(400).json({ erro: 'Indique uma data válida para a listagem.' });
+  const dataInicio = typeof req.query.dataInicio === 'string' ? req.query.dataInicio.trim() : '';
+  const dataFim = typeof req.query.dataFim === 'string' ? req.query.dataFim.trim() : '';
+  const formatoDataValido = valor => /^\d{4}-\d{2}-\d{2}$/.test(valor);
+  if ((periodo === 'dia' && !formatoDataValido(data)) ||
+      (periodo === 'intervalo' && (!formatoDataValido(dataInicio) || !formatoDataValido(dataFim) || dataInicio > dataFim))) {
+    return res.status(400).json({ erro: 'Indique um dia ou intervalo de datas válido para a listagem.' });
   }
-
+  const filtroData = periodo === 'dia' ? 'WHERE e.data = ?' : periodo === 'intervalo' ? 'WHERE e.data BETWEEN ? AND ?' : '';
+  const parametrosData = periodo === 'dia' ? [data] : periodo === 'intervalo' ? [dataInicio, dataFim] : [];
   const professorIdParam = req.query.professorId;
   const professorId = professorIdParam !== undefined && professorIdParam !== '' && !Number.isNaN(Number(professorIdParam))
     ? Number(professorIdParam)
@@ -934,6 +940,7 @@ app.get('/api/listagens-vigilancias', async (req, res) => {
       v.id,
       v.professor_id,
       v.tipo,
+      e.data,
       e.codigo AS exame_codigo,
       e.disciplina AS exame_disciplina,
       e.hora_inicio,
@@ -947,9 +954,9 @@ app.get('/api/listagens-vigilancias', async (req, res) => {
     JOIN exames e ON e.id = es.exame_id
     JOIN salas s ON s.id = es.sala_id
     JOIN professores p ON p.id = v.professor_id
-    WHERE e.data = ?
-    ORDER BY e.hora_inicio, e.codigo, s.nome, v.tipo, p.nome
-  `, [data]);
+    ${filtroData}
+    ORDER BY e.data, e.hora_inicio, e.codigo, s.nome, v.tipo, p.nome
+  `, parametrosData);
 
   const vigilancias = result.rows;
   const vigilanciasFiltradas = professorId === null
@@ -957,7 +964,8 @@ app.get('/api/listagens-vigilancias', async (req, res) => {
     : vigilancias.filter(vigilancia => Number(vigilancia.professor_id) === professorId);
 
   res.json({
-    data,
+    data: periodo === 'dia' ? data : null,
+    periodo,
     vigilantes: vigilanciasFiltradas.filter(v => v.tipo !== 'suplente'),
     suplentes: vigilanciasFiltradas.filter(v => v.tipo === 'suplente'),
     estatisticas: {
