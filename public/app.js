@@ -997,10 +997,8 @@ function atualizarControlosPeriodoListagem() {
   const periodo = document.getElementById('listagem-periodo').value;
   const eDia = periodo === 'dia';
   const eIntervalo = periodo === 'intervalo';
-  document.getElementById('listagem-data').hidden = !eDia;
-  document.getElementById('label-listagem-data').hidden = !eDia;
-  ['listagem-data-inicio', 'listagem-data-fim', 'label-listagem-inicio', 'label-listagem-fim']
-    .forEach(id => { document.getElementById(id).hidden = !eIntervalo; });
+  document.getElementById('listagem-dia-control').hidden = !eDia;
+  document.getElementById('listagem-intervalo-control').hidden = !eIntervalo;
 }
 
 async function carregarConfiguracoesEmail() {

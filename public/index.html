@@ -385,27 +385,43 @@
           <p class="hint">Consulte e imprima as folhas de vigilantes e suplentes por dia, em todos os dias ou entre datas.</p>
         </div>
         <div class="print-controls">
-          <label for="listagem-periodo">Período</label>
-          <select id="listagem-periodo">
-            <option value="dia">Um dia</option>
-            <option value="todos">Todos os dias</option>
-            <option value="intervalo">Entre datas</option>
-          </select>
-          <label for="listagem-data" id="label-listagem-data">Dia</label>
-          <select id="listagem-data">
-            <option value="">Selecione um dia</option>
-          </select>
-          <label for="listagem-data-inicio" id="label-listagem-inicio" hidden>De</label>
-          <input type="date" id="listagem-data-inicio" hidden>
-          <label for="listagem-data-fim" id="label-listagem-fim" hidden>Até</label>
-          <input type="date" id="listagem-data-fim" hidden>
-          <label for="listagem-professor">Docente</label>
-          <select id="listagem-professor">
-            <option value="">Todos os docentes</option>
-          </select>
-          <button type="button" id="btn-carregar-listagem" class="btn-primary">🔎 Consultar</button>
-          <button type="button" id="btn-imprimir-listagem" class="btn-secondary" disabled>🖨️ Imprimir / Guardar PDF</button>
-          <button type="button" id="btn-enviar-listagem-email" class="btn-secondary" disabled>✉️ Enviar serviço por email</button>
+          <div class="print-filter-row">
+            <div class="print-filter">
+              <label for="listagem-periodo">Período</label>
+              <select id="listagem-periodo">
+                <option value="dia">Um dia</option>
+                <option value="todos">Todos os dias</option>
+                <option value="intervalo">Entre datas</option>
+              </select>
+            </div>
+            <div class="print-filter" id="listagem-dia-control">
+              <label for="listagem-data">Dia</label>
+              <select id="listagem-data">
+                <option value="">Selecione um dia</option>
+              </select>
+            </div>
+            <div class="print-date-range" id="listagem-intervalo-control" hidden>
+              <div class="print-filter">
+                <label for="listagem-data-inicio">De</label>
+                <input type="date" id="listagem-data-inicio">
+              </div>
+              <div class="print-filter">
+                <label for="listagem-data-fim">Até</label>
+                <input type="date" id="listagem-data-fim">
+              </div>
+            </div>
+            <div class="print-filter">
+              <label for="listagem-professor">Docente</label>
+              <select id="listagem-professor">
+                <option value="">Todos os docentes</option>
+              </select>
+            </div>
+          </div>
+          <div class="print-actions">
+            <button type="button" id="btn-carregar-listagem" class="btn-primary">🔎 Consultar</button>
+            <button type="button" id="btn-imprimir-listagem" class="btn-secondary" disabled>🖨️ Imprimir / Guardar PDF</button>
+            <button type="button" id="btn-enviar-listagem-email" class="btn-secondary" disabled>✉️ Enviar serviço por email</button>
+          </div>
         </div>
       </div>
       <div class="listagem-tabs" role="tablist">

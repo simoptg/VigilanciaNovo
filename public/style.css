@@ -260,9 +260,9 @@ main {
 
 .print-toolbar {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1.5rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1rem;
   margin-bottom: 1.5rem;
 }
 
@@ -272,9 +272,41 @@ main {
 
 .print-controls {
   display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.print-filter-row {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(260px, 1.5fr) minmax(200px, 1fr);
+  gap: 0.8rem;
+  align-items: end;
+}
+
+.print-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.print-filter[hidden],
+.print-date-range[hidden] {
+  display: none !important;
+}
+
+.print-date-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.print-actions {
+  display: flex;
   align-items: center;
-  gap: 0.7rem;
   flex-wrap: wrap;
+  gap: 0.7rem;
 }
 
 .print-controls label {
@@ -285,7 +317,9 @@ main {
 
 .print-controls input,
 .print-controls select {
-  min-width: 180px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   padding: 0.72rem 0.9rem;
   border: 1px solid #cfd8e3;
   border-radius: 10px;
@@ -310,18 +344,20 @@ main {
 }
 
 @media (max-width: 700px) {
-  .print-toolbar {
-    flex-direction: column;
+  .print-filter-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .print-date-range {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .print-actions {
     align-items: stretch;
+    flex-direction: column;
   }
 
-  .print-controls {
-    width: 100%;
-  }
-
-  .print-controls input,
-  .print-controls select,
-  .print-controls button {
+  .print-actions button {
     width: 100%;
   }
 }
