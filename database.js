@@ -115,6 +115,14 @@ async function initDatabase() {
     `);
     await client.execute('CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id)');
 
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        setting_key TEXT PRIMARY KEY,
+        setting_value TEXT NOT NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
     const userColumns = (await client.execute('PRAGMA table_info(users)')).rows;
     if (!userColumns.some(column => column.name === 'is_primary_admin')) {
       await client.execute('ALTER TABLE users ADD COLUMN is_primary_admin INTEGER NOT NULL DEFAULT 0');

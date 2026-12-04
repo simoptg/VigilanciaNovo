@@ -1002,6 +1002,97 @@ function atualizarControlosPeriodoListagem() {
   ['listagem-data-inicio', 'listagem-data-fim', 'label-listagem-inicio', 'label-listagem-fim']
     .forEach(id => { document.getElementById(id).hidden = !eIntervalo; });
 }
+
+async function carregarConfiguracoesEmail() {
+  try {
+    const config = await api('/api/configuracoes/email');
+    document.getElementById('smtp-host').value = config.host || '';
+    document.getElementById('smtp-port').value = config.port || 587;
+    document.getElementById('smtp-user').value = config.user || '';
+    document.getElementById('smtp-from').value = config.from || '';
+    document.getElementById('smtp-secure').value = String(Boolean(config.secure));
+    document.getElementById('smtp-password').value = '';
+    document.getElementById('smtp-password').placeholder = config.hasPassword ? 'Configurada; deixe em branco para manter' : 'Introduza a palavra-passe SMTP';
+    atualizarEstadoEnvioEmail(config.enabled);
+    mostrarResultado('resultado-configuracoes-email', config.hasPassword ? 'Configuração carregada. A palavra-passe está guardada.' : 'Preencha os dados do servidor SMTP para ativar o envio.', 'sucesso');
+  } catch (erro) {
+    mostrarResultado('resultado-configuracoes-email', erro.message, 'erro');
+  }
+}
+
+function atualizarEstadoEnvioEmail(ativo) {
+  const botao = document.getElementById('btn-alternar-envio-email');
+  botao.disabled = false;
+  botao.textContent = ativo ? 'Desativar envio' : 'Ativar envio';
+  botao.classList.toggle('btn-danger', ativo);
+  botao.classList.toggle('btn-primary', !ativo);
+  document.getElementById('estado-envio-email').textContent = ativo
+    ? 'Envio de emails ativo.'
+    : 'Envio de emails desativado. Os emails não serão enviados até voltar a ativá-lo.';
+  botao.dataset.enabled = String(ativo);
+}
+
+document.getElementById('btn-alternar-envio-email').addEventListener('click', async event => {
+  const botao = event.currentTarget;
+  const ativo = botao.dataset.enabled !== 'true';
+  botao.disabled = true;
+  try {
+    const resultado = await api('/api/configuracoes/email/estado', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: ativo })
+    });
+    atualizarEstadoEnvioEmail(resultado.enabled);
+    mostrarResultado('resultado-configuracoes-email', resultado.enabled ? 'Envio de emails ativado.' : 'Envio de emails desativado.', 'sucesso');
+  } catch (erro) {
+    botao.disabled = false;
+    mostrarResultado('resultado-configuracoes-email', erro.message, 'erro');
+  }
+});
+
+document.getElementById('form-configuracoes-email').addEventListener('submit', async event => {
+  event.preventDefault();
+  const botao = event.submitter;
+  if (botao) botao.disabled = true;
+  try {
+    const config = await api('/api/configuracoes/email', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        host: document.getElementById('smtp-host').value.trim(),
+        port: Number(document.getElementById('smtp-port').value),
+        user: document.getElementById('smtp-user').value.trim(),
+        password: document.getElementById('smtp-password').value,
+        from: document.getElementById('smtp-from').value.trim(),
+        secure: document.getElementById('smtp-secure').value === 'true'
+      })
+    });
+    document.getElementById('smtp-password').value = '';
+    document.getElementById('smtp-password').placeholder = config.hasPassword ? 'Configurada; deixe em branco para manter' : 'Introduza a palavra-passe SMTP';
+    atualizarEstadoEnvioEmail(config.enabled);
+    mostrarResultado('resultado-configuracoes-email', 'Configurações guardadas com sucesso.', 'sucesso');
+  } catch (erro) {
+    mostrarResultado('resultado-configuracoes-email', erro.message, 'erro');
+  } finally {
+    if (botao) botao.disabled = false;
+  }
+});
+
+document.getElementById('btn-testar-smtp').addEventListener('click', async event => {
+  const botao = event.currentTarget;
+  botao.disabled = true;
+  botao.textContent = 'A testar…';
+  try {
+    const resultado = await api('/api/configuracoes/email/testar', { method: 'POST' });
+    mostrarResultado('resultado-configuracoes-email', resultado.mensagem, 'sucesso');
+  } catch (erro) {
+    mostrarResultado('resultado-configuracoes-email', erro.message, 'erro');
+  } finally {
+    botao.disabled = false;
+    botao.textContent = 'Testar ligação';
+  }
+});
+
 document.getElementById('btn-carregar-listagem').addEventListener('click', carregarListagemVigilancias);
 document.getElementById('listagem-periodo').addEventListener('change', () => { atualizarControlosPeriodoListagem(); carregarListagemVigilancias(); });
 document.getElementById('listagem-data').addEventListener('change', carregarListagemVigilancias);
@@ -1810,7 +1901,8 @@ async function inicializar() {
     carregarProfessores(),
     carregarExames(),
     carregarSalas(),
-    carregarUtilizadores()
+    carregarUtilizadores(),
+    carregarConfiguracoesEmail()
   ]);
   await carregarDiasListagemVigilancias();
 }

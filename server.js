@@ -4,6 +4,7 @@ const express = require('express');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const nodemailer = require('nodemailer');
+const crypto = require('crypto');
 const path = require('path');
 const { getDb, initDatabase } = require('./database');
 const { authenticateToken, requireAdmin } = require('./auth');
@@ -16,6 +17,43 @@ const db = {
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+function chaveCifragemEmail() {
+  const segredo = process.env.SMTP_SETTINGS_ENCRYPTION_KEY;
+  if (!segredo) throw new Error('Defina SMTP_SETTINGS_ENCRYPTION_KEY no ambiente do servidor.');
+  return crypto.createHash('sha256').update(segredo).digest();
+}
+
+function cifrarSegredoEmail(segredo) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', chaveCifragemEmail(), iv);
+  const cifra = Buffer.concat([cipher.update(segredo, 'utf8'), cipher.final()]);
+  return `v1:${iv.toString('base64url')}:${cipher.getAuthTag().toString('base64url')}:${cifra.toString('base64url')}`;
+}
+
+function decifrarSegredoEmail(valor) {
+  const [versao, ivBase64, tagBase64, cifraBase64] = String(valor || '').split(':');
+  if (versao !== 'v1' || !ivBase64 || !tagBase64 || !cifraBase64) throw new Error('A palavra-passe SMTP guardada não pode ser lida. Verifique a chave de cifragem.');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', chaveCifragemEmail(), Buffer.from(ivBase64, 'base64url'));
+  decipher.setAuthTag(Buffer.from(tagBase64, 'base64url'));
+  return Buffer.concat([decipher.update(Buffer.from(cifraBase64, 'base64url')), decipher.final()]).toString('utf8');
+}
+
+async function obterConfiguracaoEmail() {
+  const resultado = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+  const guardada = resultado.rows[0]?.setting_value;
+  const dados = guardada ? JSON.parse(guardada) : {};
+  return {
+    host: dados.host || process.env.SMTP_HOST || '',
+    port: Number(dados.port || process.env.SMTP_PORT || 587),
+    secure: dados.secure !== undefined ? Boolean(dados.secure) : String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
+    user: dados.user || process.env.SMTP_USER || '',
+    from: dados.from || process.env.SMTP_FROM || process.env.SMTP_USER || '',
+    password: dados.password ? decifrarSegredoEmail(dados.password) : process.env.SMTP_PASS || '',
+    hasPassword: Boolean(dados.password || process.env.SMTP_PASS),
+    enabled: dados.enabled !== false
+  };
+}
 
 // Configuração de CORS
 app.use((req, res, next) => {
@@ -997,6 +1035,91 @@ app.get('/api/listagens-vigilancias', async (req, res) => {
   });
 });
 
+app.get('/api/configuracoes/email', async (req, res) => {
+  try {
+    const config = await obterConfiguracaoEmail();
+    res.json({ host: config.host, port: config.port, secure: config.secure, user: config.user, from: config.from, hasPassword: config.hasPassword, enabled: config.enabled });
+  } catch (erro) {
+    res.status(503).json({ erro: erro.message });
+  }
+});
+
+app.put('/api/configuracoes/email', async (req, res) => {
+  const { host, port, secure, user, from, password } = req.body || {};
+  const hostLimpo = String(host || '').trim();
+  const userLimpo = String(user || '').trim();
+  const fromLimpo = String(from || '').trim();
+  const porta = Number(port);
+  if (!hostLimpo || !userLimpo || !fromLimpo || !Number.isInteger(porta) || porta < 1 || porta > 65535 || typeof secure !== 'boolean') {
+    return res.status(400).json({ erro: 'Preencha servidor, porta, utilizador, remetente e tipo de ligação válidos.' });
+  }
+  if (password !== undefined && typeof password !== 'string') {
+    return res.status(400).json({ erro: 'A palavra-passe deve ser texto.' });
+  }
+
+  try {
+    const atualResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+    const atual = atualResult.rows[0]?.setting_value ? JSON.parse(atualResult.rows[0].setting_value) : {};
+    const novoSegredo = String(password || '').trim();
+    let segredoCifrado = atual.password || '';
+    if (novoSegredo) segredoCifrado = cifrarSegredoEmail(novoSegredo);
+    if (!segredoCifrado && !process.env.SMTP_PASS) {
+      return res.status(400).json({ erro: 'Introduza a palavra-passe SMTP para guardar a configuração.' });
+    }
+    const valor = JSON.stringify({ host: hostLimpo, port: porta, secure, user: userLimpo, from: fromLimpo, password: segredoCifrado, enabled: atual.enabled !== false });
+    await db.execute({
+      sql: `INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('smtp', ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = CURRENT_TIMESTAMP`,
+      args: [valor]
+    });
+    res.json({ sucesso: true, host: hostLimpo, port: porta, secure, user: userLimpo, from: fromLimpo, hasPassword: Boolean(segredoCifrado || process.env.SMTP_PASS), enabled: atual.enabled !== false });
+  } catch (erro) {
+    res.status(503).json({ erro: erro.message });
+  }
+});
+
+app.patch('/api/configuracoes/email/estado', async (req, res) => {
+  if (typeof req.body?.enabled !== 'boolean') {
+    return res.status(400).json({ erro: 'Indique se o envio deve ficar ativo ou desativado.' });
+  }
+  try {
+    const atualResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+    const atual = atualResult.rows[0]?.setting_value ? JSON.parse(atualResult.rows[0].setting_value) : {};
+    atual.enabled = req.body.enabled;
+    const valor = JSON.stringify(atual);
+    await db.execute({
+      sql: `INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('smtp', ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = CURRENT_TIMESTAMP`,
+      args: [valor]
+    });
+    res.json({ enabled: atual.enabled });
+  } catch (erro) {
+    res.status(503).json({ erro: erro.message });
+  }
+});
+
+app.post('/api/configuracoes/email/testar', async (req, res) => {
+  try {
+    const config = await obterConfiguracaoEmail();
+    if (!config.host || !config.user || !config.from || !config.password) {
+      return res.status(400).json({ erro: 'Guarde a configuração SMTP completa antes de testar.' });
+    }
+    const transporter = nodemailer.createTransport({
+      host: config.host, port: config.port, secure: config.secure,
+      auth: { user: config.user, pass: config.password },
+      connectionTimeout: 15000, greetingTimeout: 10000, socketTimeout: 20000
+    });
+    try {
+      await transporter.verify();
+    } finally {
+      transporter.close();
+    }
+    res.json({ sucesso: true, mensagem: 'Ligação SMTP estabelecida com sucesso.' });
+  } catch (erro) {
+    res.status(400).json({ erro: `Não foi possível estabelecer a ligação SMTP: ${erro.message}` });
+  }
+});
+
 app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
   const { periodo: periodoRecebido, data, dataInicio, dataFim, professorId } = req.body || {};
   const periodo = ['dia', 'todos', 'intervalo'].includes(periodoRecebido) ? periodoRecebido : 'dia';
@@ -1006,12 +1129,17 @@ app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
     return res.status(400).json({ erro: 'Indique um dia ou intervalo de datas válido para o envio.' });
   }
 
-  const smtpHost = process.env.SMTP_HOST;
-  const smtpUser = process.env.SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
-  const smtpFrom = process.env.SMTP_FROM || smtpUser;
-  if (!smtpHost || !smtpFrom || !smtpUser || !smtpPass) {
-    return res.status(503).json({ erro: 'O envio de email não está configurado. Defina SMTP_HOST, SMTP_USER, SMTP_PASS e SMTP_FROM no ambiente do servidor.' });
+  let smtpConfig;
+  try {
+    smtpConfig = await obterConfiguracaoEmail();
+  } catch (erro) {
+    return res.status(503).json({ erro: erro.message });
+  }
+  if (!smtpConfig.host || !smtpConfig.from || !smtpConfig.user || !smtpConfig.password) {
+    return res.status(503).json({ erro: 'Configure o servidor SMTP na área Configurações de email.' });
+  }
+  if (!smtpConfig.enabled) {
+    return res.status(409).json({ erro: 'O envio de emails está desativado. Ative-o nas Configurações de email.' });
   }
 
   const filtroData = periodo === 'dia' ? 'AND e.data = ?' : periodo === 'intervalo' ? 'AND e.data BETWEEN ? AND ?' : '';
@@ -1055,10 +1183,10 @@ app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
   const dataPt = valor => valor ? valor.split('-').reverse().join('/') : '';
   const periodoLabel = periodo === 'dia' ? dataPt(data) : periodo === 'intervalo' ? `${dataPt(dataInicio)} a ${dataPt(dataFim)}` : 'todos os dias';
   const transporter = nodemailer.createTransport({
-    host: smtpHost,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
-    auth: { user: smtpUser, pass: smtpPass },
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.secure,
+    auth: { user: smtpConfig.user, pass: smtpConfig.password },
     connectionTimeout: 15000,
     greetingTimeout: 10000,
     socketTimeout: 20000
@@ -1075,7 +1203,7 @@ app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
     const texto = professor.vigilancias.map(v => `${dataPt(v.data)} | ${v.exame_codigo} — ${v.exame_disciplina} | ${v.hora_inicio}${v.hora_fim ? `–${v.hora_fim}` : ''} | Sala ${v.sala_nome} | ${v.tipo === 'suplente' ? 'Suplente' : 'Vigilante'}`).join('\n');
     try {
       await transporter.sendMail({
-        from: smtpFrom,
+        from: smtpConfig.from,
         to: professor.email,
         subject: `Serviço de vigilâncias — ${periodoLabel}`,
         text: `Olá ${professor.professor},\n\nSegue o serviço de vigilâncias que lhe foi atribuído (${periodoLabel}):\n\n${texto}\n\nCom os melhores cumprimentos,\nEscola Secundária D. João II`,
