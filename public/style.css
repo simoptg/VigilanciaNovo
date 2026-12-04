@@ -460,6 +460,15 @@ main {
   font-size: 0.86rem;
 }
 
+.listagem-folha .listagem-grupo-data th {
+  padding: 0.65rem 0.75rem;
+  background: #e8eaf6;
+  color: #283593;
+  font-size: 0.95rem;
+  text-align: left;
+  break-after: avoid;
+}
+
 .listagem-folha td small {
   display: block;
   color: #667085;

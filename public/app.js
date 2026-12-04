@@ -839,21 +839,37 @@ function formatarHorarioListagem(vigilancia) {
     : vigilancia.hora_inicio;
 }
 
-function preencherTabelaListagem(elementoId, vigilancias) {
+function preencherTabelaListagem(elementoId, vigilancias, agruparPorData = false) {
   const tbody = document.getElementById(elementoId);
   if (vigilancias.length === 0) {
     tbody.innerHTML = '<tr><td colspan="5" class="listagem-vazia">Nenhuma vigilância atribuída.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = vigilancias.map(vigilancia => `
+  const preencherLinha = vigilancia => `
     <tr>
-      <td>${vigilancia.data ? `<small>${formatarData(vigilancia.data)}</small>` : ''}<strong>${escaparHtml(vigilancia.exame_codigo)}</strong><small>${escaparHtml(vigilancia.exame_disciplina)}</small></td>
+      <td>${!agruparPorData && vigilancia.data ? `<small>${formatarData(vigilancia.data)}</small>` : ''}<strong>${escaparHtml(vigilancia.exame_codigo)}</strong><small>${escaparHtml(vigilancia.exame_disciplina)}</small></td>
       <td>${formatarHorarioListagem(vigilancia)}</td>
       <td>${escaparHtml(vigilancia.sala_nome)}</td>
       <td>${escaparHtml(vigilancia.professor_nome)}<small>(${vigilancia.professor_grupo} · ${escaparHtml(vigilancia.professor_disciplina)})</small></td>
       <td class="assinatura-linha"></td>
     </tr>
+  `;
+
+  if (!agruparPorData) {
+    tbody.innerHTML = vigilancias.map(preencherLinha).join('');
+    return;
+  }
+
+  const gruposPorData = new Map();
+  vigilancias.forEach(vigilancia => {
+    const data = vigilancia.data || '';
+    if (!gruposPorData.has(data)) gruposPorData.set(data, []);
+    gruposPorData.get(data).push(vigilancia);
+  });
+  tbody.innerHTML = [...gruposPorData.entries()].sort(([dataA], [dataB]) => dataA.localeCompare(dataB)).map(([data, grupo]) => `
+    <tr class="listagem-grupo-data"><th colspan="5">${data ? `Dia ${formatarData(data)}` : 'Data não indicada'}</th></tr>
+    ${grupo.map(preencherLinha).join('')}
   `).join('');
 }
 
@@ -973,8 +989,9 @@ async function carregarListagemVigilancias() {
     document.getElementById('listagem-data-titulo').textContent = tituloPeriodo;
 
     popularSelectDocentesListagem(listagem);
-    preencherTabelaListagem('tabela-listagem-vigilantes', listagem.vigilantes);
-    preencherTabelaListagem('tabela-listagem-suplentes', listagem.suplentes);
+    const agruparPorData = periodo === 'todos' && !professorId;
+    preencherTabelaListagem('tabela-listagem-vigilantes', listagem.vigilantes, agruparPorData);
+    preencherTabelaListagem('tabela-listagem-suplentes', listagem.suplentes, agruparPorData);
     preencherEstatisticasListagem(listagem);
     document.getElementById('conteudo-listagem').hidden = false;
     document.getElementById('btn-imprimir-listagem').disabled = false;
