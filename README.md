@@ -105,6 +105,8 @@ Professores marcados como indisponíveis, ou com uma indisponibilidade correspon
 
 No separador **Listagens**, pode consultar **um dia** (o seletor apresenta apenas dias com vigilâncias atribuídas), **todos os dias** ou um intervalo **entre datas**.
 
+O botão **Imprimir lista de exames** gera uma listagem de todos os exames nacionais inseridos, com o logótipo da escola, código, disciplina, grupo, fase, opções, data e horário.
+
 O seletor **Docente** permite filtrar a listagem por um único docente ou apresentar **Todos os docentes**. O filtro afeta as folhas de assinatura e as estatísticas. Nas listagens de vários dias, a data aparece em cada linha.
 
 O sistema apresenta duas folhas separadas:

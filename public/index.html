@@ -420,6 +420,7 @@
           <div class="print-actions">
             <button type="button" id="btn-carregar-listagem" class="btn-primary">🔎 Consultar</button>
             <button type="button" id="btn-imprimir-listagem" class="btn-secondary" disabled>🖨️ Imprimir / Guardar PDF</button>
+            <button type="button" id="btn-imprimir-exames-listagem" class="btn-secondary" disabled>📝 Imprimir lista de exames</button>
             <button type="button" id="btn-enviar-listagem-email" class="btn-secondary" disabled>✉️ Enviar serviço por email</button>
           </div>
         </div>
@@ -434,7 +435,7 @@
           <img class="listagem-logo" src="logo-escola.png" alt="Logotipo da escola" hidden onload="this.hidden = false; this.nextElementSibling.hidden = true;" onerror="this.hidden = true;">
           <div class="listagem-logo-fallback" aria-hidden="true">🏫</div>
           <h1>Escola Secundária D. João II</h1>
-          <h2>Serviço de vigilâncias</h2>
+          <h2 id="listagem-titulo-documento">Serviço de vigilâncias</h2>
           <p id="listagem-data-titulo"></p>
         </div>
         <div id="listagem-dias-paginados" class="listagem-dias-paginados listagem-view-assinaturas" hidden></div>
@@ -445,6 +446,11 @@
         <section class="listagem-folha listagem-folha-suplentes listagem-view-assinaturas listagem-assinaturas-normal">
           <h2>Suplentes</h2>
           <div class="table-container"><table><thead><tr><th>Exame</th><th>Horário</th><th>Sala</th><th>Professor</th><th>Assinatura</th></tr></thead><tbody id="tabela-listagem-suplentes"></tbody></table></div>
+        </section>
+        <section class="listagem-folha listagem-view-exames" hidden>
+          <h2>Exames registados</h2>
+          <p id="listagem-exames-total" class="listagem-exames-total"></p>
+          <div class="table-container"><table><thead><tr><th>Código</th><th>Disciplina</th><th>Grupo</th><th>Fase</th><th>Opções</th><th>Data</th><th>Horário</th></tr></thead><tbody id="tabela-listagem-exames"></tbody></table></div>
         </section>
         <section class="listagem-folha listagem-view-estatisticas" hidden>
           <h2>Resumo estatístico</h2>

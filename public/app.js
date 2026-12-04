@@ -798,6 +798,7 @@ async function carregarExames() {
   try {
     const exames = await api('/api/exames');
     examesData = exames;
+    document.getElementById('btn-imprimir-exames-listagem').disabled = exames.length === 0;
     const tbody = document.getElementById('tabela-exames');
     tbody.innerHTML = '';
 
@@ -936,10 +937,11 @@ let listagemAgrupadaPorDias = false;
 function selecionarVistaListagem(vista) {
   const conteudo = document.getElementById('conteudo-listagem');
   conteudo.classList.toggle('vista-assinaturas', vista === 'assinaturas');
+  conteudo.classList.toggle('vista-exames', vista === 'exames');
   document.querySelectorAll('.listagem-tab').forEach(tab => {
     tab.classList.toggle('active', tab.dataset.listagemView === vista);
   });
-  document.querySelectorAll('.listagem-view-assinaturas, .listagem-view-estatisticas').forEach(secao => {
+  document.querySelectorAll('.listagem-view-assinaturas, .listagem-view-estatisticas, .listagem-view-exames').forEach(secao => {
     secao.hidden = secao.classList.contains(`listagem-view-${vista}`) === false;
   });
   document.querySelectorAll('.listagem-assinaturas-normal').forEach(secao => {
@@ -947,6 +949,48 @@ function selecionarVistaListagem(vista) {
   });
   document.getElementById('listagem-dias-paginados').hidden = vista !== 'assinaturas' || !listagemAgrupadaPorDias;
 }
+
+let vistaAntesImprimirExames = null;
+
+document.getElementById('btn-imprimir-exames-listagem').addEventListener('click', () => {
+  if (!examesData.length) return;
+  const ordenados = [...examesData].sort((a, b) =>
+    String(a.data).localeCompare(String(b.data)) ||
+    String(a.hora_inicio).localeCompare(String(b.hora_inicio)) ||
+    String(a.codigo).localeCompare(String(b.codigo), 'pt-PT', { numeric: true })
+  );
+  document.getElementById('tabela-listagem-exames').innerHTML = ordenados.map(exame => `
+    <tr>
+      <td><strong>${escaparHtml(exame.codigo)}</strong></td>
+      <td>${escaparHtml(exame.disciplina)}</td>
+      <td>${escaparHtml(exame.numero_grupo)}</td>
+      <td>${escaparHtml(exame.fase)}.ª fase</td>
+      <td>${[['EE', exame.ee], ['SP', exame.sp], ['NE', exame.ne]].filter(([, ativo]) => ativo).map(([nome]) => nome).join(', ') || '—'}</td>
+      <td>${formatarData(exame.data)}</td>
+      <td>${escaparHtml(exame.hora_inicio)}${exame.hora_fim ? `–${escaparHtml(exame.hora_fim)}` : ''}</td>
+    </tr>
+  `).join('');
+  document.getElementById('listagem-exames-total').textContent = `${ordenados.length} exame(s) nacional(is) inserido(s).`;
+
+  vistaAntesImprimirExames = {
+    vista: document.querySelector('.listagem-tab.active')?.dataset.listagemView || 'assinaturas',
+    titulo: document.getElementById('listagem-titulo-documento').textContent,
+    subtitulo: document.getElementById('listagem-data-titulo').textContent
+  };
+  document.getElementById('listagem-titulo-documento').textContent = 'Lista de exames nacionais';
+  document.getElementById('listagem-data-titulo').textContent = 'Todos os exames inseridos';
+  document.getElementById('conteudo-listagem').hidden = false;
+  selecionarVistaListagem('exames');
+  window.print();
+});
+
+window.addEventListener('afterprint', () => {
+  if (!vistaAntesImprimirExames) return;
+  document.getElementById('listagem-titulo-documento').textContent = vistaAntesImprimirExames.titulo;
+  document.getElementById('listagem-data-titulo').textContent = vistaAntesImprimirExames.subtitulo;
+  selecionarVistaListagem(vistaAntesImprimirExames.vista);
+  vistaAntesImprimirExames = null;
+});
 
 async function carregarDiasListagemVigilancias() {
   const selectData = document.getElementById('listagem-data');

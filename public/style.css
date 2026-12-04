@@ -478,6 +478,16 @@ main {
   margin-bottom: 0.7rem;
 }
 
+.listagem-exames-total {
+  margin-bottom: 0.75rem;
+  color: #53627c;
+  font-weight: 600;
+}
+
+.listagem-view-exames table {
+  font-size: 0.85rem;
+}
+
 .listagem-folha table {
   font-size: 0.86rem;
 }
@@ -997,6 +1007,11 @@ tr:hover {
   }
 
   #conteudo-listagem.vista-assinaturas > .listagem-assinaturas-normal.listagem-folha-suplentes {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  #conteudo-listagem.vista-exames > .listagem-view-exames {
     break-after: auto;
     page-break-after: auto;
   }
