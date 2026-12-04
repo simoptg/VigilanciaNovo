@@ -57,7 +57,6 @@
     <button class="nav-btn" data-tab="vigilancias">🛡️ Vigilâncias</button>
     <button class="nav-btn" data-tab="listagens">🖨️ Listagens</button>
     <button class="nav-btn" data-tab="utilizadores">👤 Utilizadores</button>
-    <button class="nav-btn" data-tab="configuracoes-email">✉️ Configurações de email</button>
   </nav>
 
   <main>
@@ -423,7 +422,6 @@
           <div class="print-actions">
             <button type="button" id="btn-carregar-listagem" class="btn-primary">🔎 Consultar</button>
             <button type="button" id="btn-imprimir-listagem" class="btn-secondary" disabled>🖨️ Imprimir / Guardar PDF</button>
-            <button type="button" id="btn-enviar-listagem-email" class="btn-secondary" disabled>✉️ Enviar serviço por email</button>
           </div>
         </div>
       </div>
@@ -544,28 +542,6 @@
         </div>
       </div>
     </section>
-    <section id="tab-configuracoes-email" class="tab">
-      <h2>Configurações de email</h2>
-      <div class="card">
-        <h3>Servidor de envio SMTP</h3>
-        <p class="hint">Configure os dados SMTP para o envio do serviço de vigilâncias. A palavra-passe é cifrada antes de ser guardada. Deixe-a em branco para manter a palavra-passe atual.</p>
-        <p id="estado-envio-email" class="hint" role="status">A carregar estado do envio…</p>
-        <button type="button" id="btn-alternar-envio-email" class="btn-danger" disabled>Desativar envio</button>
-        <form id="form-configuracoes-email" class="form-grid">
-          <div class="form-group"><label for="smtp-host">Servidor SMTP</label><input id="smtp-host" type="text" placeholder="smtp.exemplo.pt" required></div>
-          <div class="form-group"><label for="smtp-port">Porta</label><input id="smtp-port" type="number" min="1" max="65535" value="587" required></div>
-          <div class="form-group"><label for="smtp-user">Utilizador SMTP</label><input id="smtp-user" type="text" autocomplete="username" required></div>
-          <div class="form-group"><label for="smtp-password">Palavra-passe SMTP</label><input id="smtp-password" type="password" autocomplete="new-password" placeholder="Deixe em branco para manter"></div>
-          <div class="form-group"><label for="smtp-from">Remetente</label><input id="smtp-from" type="text" placeholder="Vigilâncias &lt;email@escola.pt&gt;" required></div>
-          <div class="form-group"><label for="smtp-secure">Segurança da ligação</label><select id="smtp-secure"><option value="false">STARTTLS (normalmente porta 587)</option><option value="true">TLS direto (normalmente porta 465)</option></select></div>
-          <div class="form-group"><button type="submit" class="btn-primary">Guardar configurações</button></div>
-          <div class="form-group"><button type="button" id="btn-testar-smtp" class="btn-secondary">Testar ligação</button></div>
-        </form>
-        <div id="resultado-configuracoes-email" class="resultado" role="status"></div>
-        <p class="hint">Configure também <code>EMAIL_SETTINGS_ENCRYPTION_KEY</code> nas variáveis de ambiente do servidor para cifrar a palavra-passe.</p>
-      </div>
-    </section>
-
     <section id="tab-utilizadores" class="tab">
       <h2>Utilizadores</h2>
       <div class="card">

@@ -118,8 +118,6 @@ Cada linha inclui o exame, horário, sala e o nome do professor, acompanhado por
 
 Na vista **Estatísticas por docente**, são apresentados o total de vigilâncias do período selecionado, a separação entre funções de vigilante e suplente, o número de exames e salas envolvidos, o número de docentes e a média de vigilâncias por docente. Esta vista também pode ser impressa ou guardada em PDF e respeita igualmente o filtro por docente selecionado.
 
-O botão **Enviar serviço por email** envia uma mensagem individual a cada docente com vigilâncias no período consultado através de SMTP. O envio respeita o filtro por docente e ignora docentes sem email registado. Na área **Configurações de email**, indique o servidor, a porta, a segurança da ligação, o utilizador, a palavra-passe e o remetente. **Testar ligação** valida a ligação e autenticação SMTP sem enviar uma mensagem. O envio pode ser ativado ou desativado globalmente. Configure `EMAIL_SETTINGS_ENCRYPTION_KEY` no ambiente do servidor antes de guardar uma palavra-passe; mantenha esta chave estável entre reinícios, pois cifra a palavra-passe na base de dados. As portas mais comuns são 587 com STARTTLS e 465 com TLS direto.
-
 ### Distribuição de vigilâncias
 
 #### Distribuição automática
