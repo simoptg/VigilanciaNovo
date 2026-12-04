@@ -839,6 +839,18 @@ function formatarHorarioListagem(vigilancia) {
     : vigilancia.hora_inicio;
 }
 
+function renderizarLinhaListagem(vigilancia, mostrarData = true) {
+  return `
+    <tr>
+      <td>${mostrarData && vigilancia.data ? `<small>${formatarData(vigilancia.data)}</small>` : ''}<strong>${escaparHtml(vigilancia.exame_codigo)}</strong><small>${escaparHtml(vigilancia.exame_disciplina)}</small></td>
+      <td>${formatarHorarioListagem(vigilancia)}</td>
+      <td>${escaparHtml(vigilancia.sala_nome)}</td>
+      <td>${escaparHtml(vigilancia.professor_nome)}<small>(${vigilancia.professor_grupo} · ${escaparHtml(vigilancia.professor_disciplina)})</small></td>
+      <td class="assinatura-linha"></td>
+    </tr>
+  `;
+}
+
 function preencherTabelaListagem(elementoId, vigilancias, agruparPorData = false) {
   const tbody = document.getElementById(elementoId);
   if (vigilancias.length === 0) {
@@ -846,18 +858,8 @@ function preencherTabelaListagem(elementoId, vigilancias, agruparPorData = false
     return;
   }
 
-  const preencherLinha = vigilancia => `
-    <tr>
-      <td>${!agruparPorData && vigilancia.data ? `<small>${formatarData(vigilancia.data)}</small>` : ''}<strong>${escaparHtml(vigilancia.exame_codigo)}</strong><small>${escaparHtml(vigilancia.exame_disciplina)}</small></td>
-      <td>${formatarHorarioListagem(vigilancia)}</td>
-      <td>${escaparHtml(vigilancia.sala_nome)}</td>
-      <td>${escaparHtml(vigilancia.professor_nome)}<small>(${vigilancia.professor_grupo} · ${escaparHtml(vigilancia.professor_disciplina)})</small></td>
-      <td class="assinatura-linha"></td>
-    </tr>
-  `;
-
   if (!agruparPorData) {
-    tbody.innerHTML = vigilancias.map(preencherLinha).join('');
+    tbody.innerHTML = vigilancias.map(vigilancia => renderizarLinhaListagem(vigilancia)).join('');
     return;
   }
 
@@ -869,8 +871,38 @@ function preencherTabelaListagem(elementoId, vigilancias, agruparPorData = false
   });
   tbody.innerHTML = [...gruposPorData.entries()].sort(([dataA], [dataB]) => dataA.localeCompare(dataB)).map(([data, grupo]) => `
     <tr class="listagem-grupo-data"><th colspan="5">${data ? `Dia ${formatarData(data)}` : 'Data não indicada'}</th></tr>
-    ${grupo.map(preencherLinha).join('')}
+    ${grupo.map(vigilancia => renderizarLinhaListagem(vigilancia, false)).join('')}
   `).join('');
+}
+
+function preencherListagemPorDias(listagem) {
+  const dias = new Map();
+  [...listagem.vigilantes, ...listagem.suplentes].forEach(vigilancia => {
+    const data = vigilancia.data || '';
+    if (!dias.has(data)) dias.set(data, { vigilantes: [], suplentes: [] });
+    dias.get(data)[vigilancia.tipo === 'suplente' ? 'suplentes' : 'vigilantes'].push(vigilancia);
+  });
+
+  const cabecalhoTabela = '<thead><tr><th>Exame</th><th>Horário</th><th>Sala</th><th>Professor</th><th>Assinatura</th></tr></thead>';
+  const renderizarTabela = vigilancia => vigilancia.length
+    ? vigilancia.map(item => renderizarLinhaListagem(item, false)).join('')
+    : '<tr><td colspan="5" class="listagem-vazia">Nenhuma vigilância atribuída neste dia.</td></tr>';
+
+  document.getElementById('listagem-dias-paginados').innerHTML = [...dias.entries()]
+    .sort(([dataA], [dataB]) => dataA.localeCompare(dataB))
+    .map(([data, grupos]) => `
+      <article class="listagem-dia-pagina listagem-view-assinaturas">
+        <h2>${data ? `Dia ${formatarData(data)}` : 'Data não indicada'}</h2>
+        <section class="listagem-folha">
+          <h3>Vigilantes</h3>
+          <div class="table-container"><table>${cabecalhoTabela}<tbody>${renderizarTabela(grupos.vigilantes)}</tbody></table></div>
+        </section>
+        <section class="listagem-folha listagem-folha-suplentes">
+          <h3>Suplentes</h3>
+          <div class="table-container"><table>${cabecalhoTabela}<tbody>${renderizarTabela(grupos.suplentes)}</tbody></table></div>
+        </section>
+      </article>
+    `).join('');
 }
 
 function preencherEstatisticasListagem(listagem) {
@@ -899,14 +931,21 @@ function preencherEstatisticasListagem(listagem) {
 }
 
 let listagemAtual = null;
+let listagemAgrupadaPorDias = false;
 
 function selecionarVistaListagem(vista) {
+  const conteudo = document.getElementById('conteudo-listagem');
+  conteudo.classList.toggle('vista-assinaturas', vista === 'assinaturas');
   document.querySelectorAll('.listagem-tab').forEach(tab => {
     tab.classList.toggle('active', tab.dataset.listagemView === vista);
   });
   document.querySelectorAll('.listagem-view-assinaturas, .listagem-view-estatisticas').forEach(secao => {
     secao.hidden = secao.classList.contains(`listagem-view-${vista}`) === false;
   });
+  document.querySelectorAll('.listagem-assinaturas-normal').forEach(secao => {
+    secao.hidden = vista !== 'assinaturas' || listagemAgrupadaPorDias;
+  });
+  document.getElementById('listagem-dias-paginados').hidden = vista !== 'assinaturas' || !listagemAgrupadaPorDias;
 }
 
 async function carregarDiasListagemVigilancias() {
@@ -989,10 +1028,17 @@ async function carregarListagemVigilancias() {
     document.getElementById('listagem-data-titulo').textContent = tituloPeriodo;
 
     popularSelectDocentesListagem(listagem);
-    const agruparPorData = periodo === 'todos' && !professorId;
-    preencherTabelaListagem('tabela-listagem-vigilantes', listagem.vigilantes, agruparPorData);
-    preencherTabelaListagem('tabela-listagem-suplentes', listagem.suplentes, agruparPorData);
+    listagemAgrupadaPorDias = periodo === 'todos' && !professorId;
+    if (listagemAgrupadaPorDias) {
+      preencherListagemPorDias(listagem);
+    } else {
+      document.getElementById('listagem-dias-paginados').innerHTML = '';
+      preencherTabelaListagem('tabela-listagem-vigilantes', listagem.vigilantes);
+      preencherTabelaListagem('tabela-listagem-suplentes', listagem.suplentes);
+    }
     preencherEstatisticasListagem(listagem);
+    const vistaAtiva = document.querySelector('.listagem-tab.active')?.dataset.listagemView || 'assinaturas';
+    selecionarVistaListagem(vistaAtiva);
     document.getElementById('conteudo-listagem').hidden = false;
     document.getElementById('btn-imprimir-listagem').disabled = false;
     document.getElementById('btn-enviar-listagem-email').disabled = listagem.vigilantes.length + listagem.suplentes.length === 0;

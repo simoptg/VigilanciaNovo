@@ -450,6 +450,28 @@ main {
   margin-bottom: 2rem;
 }
 
+.listagem-dia-pagina {
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  border: 1px solid #dfe3eb;
+  border-radius: 8px;
+}
+
+.listagem-dia-pagina > h2 {
+  margin-bottom: 1rem;
+  color: #283593;
+}
+
+.listagem-dia-pagina .listagem-folha {
+  margin-bottom: 1rem;
+}
+
+.listagem-dia-pagina .listagem-folha h3 {
+  margin-bottom: 0.6rem;
+  color: #283593;
+  font-size: 1rem;
+}
+
 .listagem-folha h2 {
   color: #283593;
   font-size: 1.15rem;
@@ -897,7 +919,14 @@ tr:hover {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 12mm 12mm 18mm;
+
+    @bottom-right {
+      content: "Página " counter(page) " de " counter(pages);
+      color: #667085;
+      font-family: Arial, sans-serif;
+      font-size: 9pt;
+    }
   }
 
   body {
@@ -933,6 +962,10 @@ tr:hover {
     display: none !important;
   }
 
+  .print-document #listagem-dias-paginados[hidden] {
+    display: none !important;
+  }
+
   .listagem-folha {
     break-after: page;
     margin: 0;
@@ -940,6 +973,32 @@ tr:hover {
 
   .listagem-folha:last-child {
     break-after: auto;
+  }
+
+  .listagem-dia-pagina {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .listagem-dia-pagina:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .listagem-dia-pagina .listagem-folha,
+  .listagem-dia-pagina .listagem-folha:last-child {
+    margin: 0 0 1rem;
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  #conteudo-listagem.vista-assinaturas > .listagem-assinaturas-normal.listagem-folha-suplentes {
+    break-after: auto;
+    page-break-after: auto;
   }
 
   .print-document table {

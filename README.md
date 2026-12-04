@@ -112,7 +112,7 @@ O sistema apresenta duas folhas separadas:
 - **Vigilantes**
 - **Suplentes**
 
-Cada linha inclui o exame, horário, sala e o nome do professor, acompanhado por baixo em letras pequenas do número do grupo e da disciplina entre parêntesis — por exemplo, `(500 · Matemática A)` — além do espaço para assinatura. Use **Imprimir / Guardar PDF** e escolha **Guardar como PDF** no diálogo de impressão do navegador. A impressão é formatada para **A4 vertical**.
+Cada linha inclui o exame, horário, sala e o nome do professor, acompanhado por baixo em letras pequenas do número do grupo e da disciplina entre parêntesis — por exemplo, `(500 · Matemática A)` — além do espaço para assinatura. Use **Imprimir / Guardar PDF** e escolha **Guardar como PDF** no diálogo de impressão do navegador. A impressão é formatada para **A4 vertical** e inclui a numeração real das páginas no formato **Página X de Y**. Para evitar números duplicados, desative os cabeçalhos e rodapés automáticos do navegador.
 
 Na vista **Estatísticas por docente**, são apresentados o total de vigilâncias do período selecionado, a separação entre funções de vigilante e suplente, o número de exames e salas envolvidos, o número de docentes e a média de vigilâncias por docente. Esta vista também pode ser impressa ou guardada em PDF e respeita igualmente o filtro por docente selecionado.
 
