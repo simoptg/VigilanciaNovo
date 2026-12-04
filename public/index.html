@@ -522,22 +522,21 @@
     <section id="tab-configuracoes-email" class="tab">
       <h2>Configurações de email</h2>
       <div class="card">
-        <h3>Servidor de envio SMTP</h3>
-        <p class="hint">Estas definições são usadas para enviar o serviço de vigilâncias. A palavra-passe é cifrada antes de ser guardada. Deixe-a em branco para manter a palavra-passe atual.</p>
+        <h3>Resend</h3>
+        <p class="hint">Configure a API key do Resend e o remetente autorizado no Resend. A API key é cifrada antes de ser guardada. Deixe-a em branco para manter a chave atual.</p>
         <p id="estado-envio-email" class="hint" role="status">A carregar estado do envio…</p>
         <button type="button" id="btn-alternar-envio-email" class="btn-danger" disabled>Desativar envio</button>
         <form id="form-configuracoes-email" class="form-grid">
-          <div class="form-group"><label for="smtp-host">Servidor SMTP</label><input id="smtp-host" type="text" placeholder="smtp.exemplo.pt" required></div>
-          <div class="form-group"><label for="smtp-port">Porta</label><input id="smtp-port" type="number" min="1" max="65535" value="587" required></div>
-          <div class="form-group"><label for="smtp-user">Utilizador SMTP</label><input id="smtp-user" type="text" autocomplete="username" required></div>
-          <div class="form-group"><label for="smtp-password">Palavra-passe SMTP</label><input id="smtp-password" type="password" autocomplete="new-password" placeholder="Deixe em branco para manter" ></div>
-          <div class="form-group"><label for="smtp-from">Remetente</label><input id="smtp-from" type="text" placeholder="Vigilâncias &lt;email@escola.pt&gt;" required></div>
-          <div class="form-group"><label for="smtp-secure">Segurança da ligação</label><select id="smtp-secure"><option value="false">STARTTLS (normalmente porta 587)</option><option value="true">TLS direto (normalmente porta 465)</option></select></div>
+          <div class="form-group"><label for="resend-api-key">API key</label><input id="resend-api-key" type="password" autocomplete="new-password" placeholder="re_...; deixe em branco para manter"></div>
+          <div class="form-group"><label for="resend-from">Remetente autorizado</label><input id="resend-from" type="text" placeholder="Vigilâncias &lt;email@dominio-verificado.pt&gt;" required></div>
           <div class="form-group"><button type="submit" class="btn-primary">Guardar configurações</button></div>
-          <div class="form-group"><button type="button" id="btn-testar-smtp" class="btn-secondary">Testar ligação</button></div>
         </form>
+        <div class="form-grid">
+          <div class="form-group"><label for="resend-test-to">Enviar teste para</label><input id="resend-test-to" type="email" autocomplete="email" placeholder="nome@exemplo.pt" required></div>
+          <div class="form-group"><button type="button" id="btn-testar-resend" class="btn-secondary">Enviar email de teste</button></div>
+        </div>
         <div id="resultado-configuracoes-email" class="resultado" role="status"></div>
-        <p class="hint">Configure também <code>SMTP_SETTINGS_ENCRYPTION_KEY</code> nas variáveis de ambiente do servidor. Sem essa chave, a aplicação não pode cifrar nem recuperar a palavra-passe guardada.</p>
+        <p class="hint">Configure também <code>EMAIL_SETTINGS_ENCRYPTION_KEY</code> nas variáveis de ambiente do servidor. O remetente tem de pertencer a um domínio verificado na sua conta Resend.</p>
       </div>
     </section>
 

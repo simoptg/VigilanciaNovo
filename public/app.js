@@ -1006,15 +1006,11 @@ function atualizarControlosPeriodoListagem() {
 async function carregarConfiguracoesEmail() {
   try {
     const config = await api('/api/configuracoes/email');
-    document.getElementById('smtp-host').value = config.host || '';
-    document.getElementById('smtp-port').value = config.port || 587;
-    document.getElementById('smtp-user').value = config.user || '';
-    document.getElementById('smtp-from').value = config.from || '';
-    document.getElementById('smtp-secure').value = String(Boolean(config.secure));
-    document.getElementById('smtp-password').value = '';
-    document.getElementById('smtp-password').placeholder = config.hasPassword ? 'Configurada; deixe em branco para manter' : 'Introduza a palavra-passe SMTP';
+    document.getElementById('resend-from').value = config.from || '';
+    document.getElementById('resend-api-key').value = '';
+    document.getElementById('resend-api-key').placeholder = config.hasApiKey ? 'Configurada; deixe em branco para manter' : 'Introduza a API key do Resend';
     atualizarEstadoEnvioEmail(config.enabled);
-    mostrarResultado('resultado-configuracoes-email', config.hasPassword ? 'Configuração carregada. A palavra-passe está guardada.' : 'Preencha os dados do servidor SMTP para ativar o envio.', 'sucesso');
+    mostrarResultado('resultado-configuracoes-email', config.hasApiKey ? 'Configuração carregada. A API key está guardada.' : 'Introduza a API key e o remetente do Resend para ativar o envio.', 'sucesso');
   } catch (erro) {
     mostrarResultado('resultado-configuracoes-email', erro.message, 'erro');
   }
@@ -1059,16 +1055,12 @@ document.getElementById('form-configuracoes-email').addEventListener('submit', a
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        host: document.getElementById('smtp-host').value.trim(),
-        port: Number(document.getElementById('smtp-port').value),
-        user: document.getElementById('smtp-user').value.trim(),
-        password: document.getElementById('smtp-password').value,
-        from: document.getElementById('smtp-from').value.trim(),
-        secure: document.getElementById('smtp-secure').value === 'true'
+        apiKey: document.getElementById('resend-api-key').value,
+        from: document.getElementById('resend-from').value.trim()
       })
     });
-    document.getElementById('smtp-password').value = '';
-    document.getElementById('smtp-password').placeholder = config.hasPassword ? 'Configurada; deixe em branco para manter' : 'Introduza a palavra-passe SMTP';
+    document.getElementById('resend-api-key').value = '';
+    document.getElementById('resend-api-key').placeholder = config.hasApiKey ? 'Configurada; deixe em branco para manter' : 'Introduza a API key do Resend';
     atualizarEstadoEnvioEmail(config.enabled);
     mostrarResultado('resultado-configuracoes-email', 'Configurações guardadas com sucesso.', 'sucesso');
   } catch (erro) {
@@ -1078,21 +1070,24 @@ document.getElementById('form-configuracoes-email').addEventListener('submit', a
   }
 });
 
-document.getElementById('btn-testar-smtp').addEventListener('click', async event => {
+document.getElementById('btn-testar-resend').addEventListener('click', async event => {
   const botao = event.currentTarget;
   botao.disabled = true;
-  botao.textContent = 'A testar…';
+  botao.textContent = 'A enviar…';
   try {
-    const resultado = await api('/api/configuracoes/email/testar', { method: 'POST' });
+    const resultado = await api('/api/configuracoes/email/testar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ testTo: document.getElementById('resend-test-to').value.trim() })
+    });
     mostrarResultado('resultado-configuracoes-email', resultado.mensagem, 'sucesso');
   } catch (erro) {
     mostrarResultado('resultado-configuracoes-email', erro.message, 'erro');
   } finally {
     botao.disabled = false;
-    botao.textContent = 'Testar ligação';
+    botao.textContent = 'Enviar email de teste';
   }
 });
-
 document.getElementById('btn-carregar-listagem').addEventListener('click', carregarListagemVigilancias);
 document.getElementById('listagem-periodo').addEventListener('change', () => { atualizarControlosPeriodoListagem(); carregarListagemVigilancias(); });
 document.getElementById('listagem-data').addEventListener('change', carregarListagemVigilancias);
