@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const multer = require('multer');
 const XLSX = require('xlsx');
+const nodemailer = require('nodemailer');
 const path = require('path');
 const { getDb, initDatabase } = require('./database');
 const { authenticateToken, requireAdmin } = require('./auth');
@@ -994,6 +995,101 @@ app.get('/api/listagens-vigilancias', async (req, res) => {
       return totais;
     }, {})).sort((a, b) => b.vigilancias - a.vigilancias || a.professor_nome.localeCompare(b.professor_nome))
   });
+});
+
+app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
+  const { periodo: periodoRecebido, data, dataInicio, dataFim, professorId } = req.body || {};
+  const periodo = ['dia', 'todos', 'intervalo'].includes(periodoRecebido) ? periodoRecebido : 'dia';
+  const formatoDataValido = valor => typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor);
+  if ((periodo === 'dia' && !formatoDataValido(data)) ||
+      (periodo === 'intervalo' && (!formatoDataValido(dataInicio) || !formatoDataValido(dataFim) || dataInicio > dataFim))) {
+    return res.status(400).json({ erro: 'Indique um dia ou intervalo de datas válido para o envio.' });
+  }
+
+  const smtpHost = process.env.SMTP_HOST;
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpFrom = process.env.SMTP_FROM || smtpUser;
+  if (!smtpHost || !smtpFrom || !smtpUser || !smtpPass) {
+    return res.status(503).json({ erro: 'O envio de email não está configurado. Defina SMTP_HOST, SMTP_USER, SMTP_PASS e SMTP_FROM no ambiente do servidor.' });
+  }
+
+  const filtroData = periodo === 'dia' ? 'AND e.data = ?' : periodo === 'intervalo' ? 'AND e.data BETWEEN ? AND ?' : '';
+  const parametros = periodo === 'dia' ? [data] : periodo === 'intervalo' ? [dataInicio, dataFim] : [];
+  const idProfessor = Number(professorId);
+  const filtrarProfessor = Number.isInteger(idProfessor) && idProfessor > 0;
+  if (professorId !== undefined && professorId !== null && professorId !== '' && !filtrarProfessor) {
+    return res.status(400).json({ erro: 'O identificador do docente não é válido.' });
+  }
+  let filtroProfessorSql = '';
+  if (filtrarProfessor) {
+    filtroProfessorSql = 'AND p.id = ?';
+    parametros.push(idProfessor);
+  }
+
+  const resultado = await db.execute(`
+    SELECT v.professor_id, v.tipo, e.data, e.codigo AS exame_codigo,
+      e.disciplina AS exame_disciplina, e.hora_inicio, e.hora_fim,
+      s.nome AS sala_nome, p.nome AS professor_nome, p.email AS professor_email
+    FROM vigilancias v
+    JOIN exame_salas es ON es.id = v.exame_sala_id
+    JOIN exames e ON e.id = es.exame_id
+    JOIN salas s ON s.id = es.sala_id
+    JOIN professores p ON p.id = v.professor_id
+    WHERE 1 = 1 ${filtroData} ${filtroProfessorSql || ''}
+    ORDER BY p.nome, e.data, e.hora_inicio, e.codigo, s.nome, v.tipo
+  `, parametros);
+
+  const porProfessor = new Map();
+  resultado.rows.forEach(vigilancia => {
+    if (!porProfessor.has(vigilancia.professor_id)) porProfessor.set(vigilancia.professor_id, { professor: vigilancia.professor_nome, email: String(vigilancia.professor_email || '').trim(), vigilancias: [] });
+    porProfessor.get(vigilancia.professor_id).vigilancias.push(vigilancia);
+  });
+  const professores = [...porProfessor.values()];
+  const comEmail = professores.filter(professor => professor.email);
+  if (!comEmail.length) {
+    return res.status(400).json({ erro: professores.length ? 'Nenhum docente com serviço neste período tem email registado.' : 'Não existem vigilâncias atribuídas neste período.' });
+  }
+
+  const escapar = valor => String(valor ?? '').replace(/[&<>"']/g, caracter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[caracter]);
+  const dataPt = valor => valor ? valor.split('-').reverse().join('/') : '';
+  const periodoLabel = periodo === 'dia' ? dataPt(data) : periodo === 'intervalo' ? `${dataPt(dataInicio)} a ${dataPt(dataFim)}` : 'todos os dias';
+  const transporter = nodemailer.createTransport({
+    host: smtpHost,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
+    auth: { user: smtpUser, pass: smtpPass },
+    connectionTimeout: 15000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000
+  });
+  const enviados = [];
+  const falhas = [];
+
+  for (const professor of comEmail) {
+    const linhas = professor.vigilancias.map(v => {
+      const funcao = v.tipo === 'suplente' ? 'Suplente' : 'Vigilante';
+      const horario = v.hora_fim ? `${v.hora_inicio}–${v.hora_fim}` : v.hora_inicio;
+      return `<tr><td>${dataPt(v.data)}</td><td>${escapar(v.exame_codigo)} — ${escapar(v.exame_disciplina)}</td><td>${escapar(horario)}</td><td>${escapar(v.sala_nome)}</td><td>${funcao}</td></tr>`;
+    }).join('');
+    const texto = professor.vigilancias.map(v => `${dataPt(v.data)} | ${v.exame_codigo} — ${v.exame_disciplina} | ${v.hora_inicio}${v.hora_fim ? `–${v.hora_fim}` : ''} | Sala ${v.sala_nome} | ${v.tipo === 'suplente' ? 'Suplente' : 'Vigilante'}`).join('\n');
+    try {
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: professor.email,
+        subject: `Serviço de vigilâncias — ${periodoLabel}`,
+        text: `Olá ${professor.professor},\n\nSegue o serviço de vigilâncias que lhe foi atribuído (${periodoLabel}):\n\n${texto}\n\nCom os melhores cumprimentos,\nEscola Secundária D. João II`,
+        html: `<div style="font-family:Arial,sans-serif;color:#1f2937;max-width:900px;margin:auto"><h2>Serviço de vigilâncias</h2><p>Olá ${escapar(professor.professor)},</p><p>Segue o serviço de vigilâncias que lhe foi atribuído: <strong>${escapar(periodoLabel)}</strong>.</p><table style="border-collapse:collapse;width:100%"><thead><tr>${['Data', 'Exame', 'Horário', 'Sala', 'Função'].map(t => `<th style="padding:8px;border:1px solid #cfd8e3;background:#f3f5f9;text-align:left">${t}</th>`).join('')}</tr></thead><tbody>${linhas}</tbody></table><p>Com os melhores cumprimentos,<br>Escola Secundária D. João II</p></div>`
+      });
+      enviados.push(professor.professor);
+    } catch (erro) {
+      console.error(`Falha no envio do serviço para ${professor.professor}:`, erro.message);
+      falhas.push(professor.professor);
+    }
+  }
+  transporter.close();
+
+  res.json({ enviados: enviados.length, semEmail: professores.length - comEmail.length, falhas: falhas.length, destinatarios: enviados, destinatariosComFalha: falhas });
 });
 
 async function validarRegraEE(exame, exameSalaId, professor, tipo, vigilanciaExcluidaId = null) {

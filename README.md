@@ -116,6 +116,8 @@ Cada linha inclui o exame, horário, sala e o nome do professor, acompanhado por
 
 Na vista **Estatísticas por docente**, são apresentados o total de vigilâncias do período selecionado, a separação entre funções de vigilante e suplente, o número de exames e salas envolvidos, o número de docentes e a média de vigilâncias por docente. Esta vista também pode ser impressa ou guardada em PDF e respeita igualmente o filtro por docente selecionado.
 
+O botão **Enviar serviço por email** envia uma mensagem individual a cada docente com vigilâncias no período consultado. O envio respeita o filtro por docente e ignora docentes sem email registado. Configure no ambiente do servidor `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` e `SMTP_FROM`. Use `SMTP_SECURE=true` para ligações TLS diretas (normalmente porta 465) e `false` para STARTTLS (normalmente porta 587). O remetente pode ser igual à conta SMTP.
+
 ### Distribuição de vigilâncias
 
 #### Distribuição automática

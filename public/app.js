@@ -978,6 +978,7 @@ async function carregarListagemVigilancias() {
     preencherEstatisticasListagem(listagem);
     document.getElementById('conteudo-listagem').hidden = false;
     document.getElementById('btn-imprimir-listagem').disabled = false;
+    document.getElementById('btn-enviar-listagem-email').disabled = listagem.vigilantes.length + listagem.suplentes.length === 0;
 
     const total = listagem.vigilantes.length + listagem.suplentes.length;
     if (total === 0) {
@@ -1008,6 +1009,37 @@ document.getElementById('listagem-data-inicio').addEventListener('change', carre
 document.getElementById('listagem-data-fim').addEventListener('change', carregarListagemVigilancias);
 document.getElementById('listagem-professor').addEventListener('change', carregarListagemVigilancias);
 document.getElementById('btn-imprimir-listagem').addEventListener('click', () => window.print());
+document.getElementById('btn-enviar-listagem-email').addEventListener('click', async () => {
+  const periodo = document.getElementById('listagem-periodo').value;
+  const corpo = { periodo };
+  if (periodo === 'dia') corpo.data = document.getElementById('listagem-data').value;
+  if (periodo === 'intervalo') {
+    corpo.dataInicio = document.getElementById('listagem-data-inicio').value;
+    corpo.dataFim = document.getElementById('listagem-data-fim').value;
+  }
+  const professorId = document.getElementById('listagem-professor').value;
+  if (professorId) corpo.professorId = professorId;
+
+  const botao = document.getElementById('btn-enviar-listagem-email');
+  botao.disabled = true;
+  botao.textContent = 'A enviar…';
+  try {
+    const resultado = await api('/api/listagens-vigilancias/enviar-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(corpo)
+    });
+    const partes = [`Enviados: ${resultado.enviados}`];
+    if (resultado.semEmail) partes.push(`sem email: ${resultado.semEmail}`);
+    if (resultado.falhas) partes.push(`falhas: ${resultado.falhas}`);
+    mostrarResultado('resultado-listagem', `Envio concluído. ${partes.join(' · ')}.`, resultado.falhas ? 'erro' : 'sucesso');
+  } catch (erro) {
+    mostrarResultado('resultado-listagem', '❌ ' + erro.message, 'erro');
+  } finally {
+    botao.textContent = '✉️ Enviar serviço por email';
+    botao.disabled = !listagemAtual || !(listagemAtual.vigilantes.length + listagemAtual.suplentes.length);
+  }
+});
 document.querySelectorAll('.listagem-tab').forEach(tab => {
   tab.addEventListener('click', () => selecionarVistaListagem(tab.dataset.listagemView));
 });
