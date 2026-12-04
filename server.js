@@ -3,7 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const multer = require('multer');
 const XLSX = require('xlsx');
-const { Resend } = require('resend');
+const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const path = require('path');
 const { getDb, initDatabase } = require('./database');
@@ -40,18 +40,23 @@ function decifrarSegredoEmail(valor) {
 }
 
 async function obterConfiguracaoEmail() {
-  const resultado = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'resend'");
+  const resultado = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
   const guardada = resultado.rows[0]?.setting_value;
-  const legado = guardada ? null : await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
-  const dados = guardada ? JSON.parse(guardada) : legado?.rows[0]?.setting_value ? JSON.parse(legado.rows[0].setting_value) : {};
+  const legado = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'resend'");
+  const dadosSmtp = guardada ? JSON.parse(guardada) : null;
+  const dadosResend = legado.rows[0]?.setting_value ? JSON.parse(legado.rows[0].setting_value) : null;
+  const dados = dadosSmtp || dadosResend || {};
   return {
-    from: dados.from || process.env.RESEND_FROM || '',
-    apiKey: dados.apiKey ? decifrarSegredoEmail(dados.apiKey) : process.env.RESEND_API_KEY || '',
-    hasApiKey: Boolean(dados.apiKey || process.env.RESEND_API_KEY),
-    enabled: dados.enabled !== false
+    host: dados.host || process.env.SMTP_HOST || '',
+    port: Number(dados.port || process.env.SMTP_PORT || 587),
+    secure: dados.secure !== undefined ? Boolean(dados.secure) : String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
+    user: dados.user || process.env.SMTP_USER || '',
+    from: dados.from || process.env.SMTP_FROM || process.env.SMTP_USER || '',
+    password: dados.password ? decifrarSegredoEmail(dados.password) : process.env.SMTP_PASS || '',
+    hasPassword: Boolean(dados.password || process.env.SMTP_PASS),
+    enabled: (dadosResend?.enabled ?? dados.enabled) !== false
   };
 }
-
 // Configuração de CORS
 app.use((req, res, next) => {
   const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map(origin => origin.trim()).filter(Boolean);
@@ -1035,39 +1040,47 @@ app.get('/api/listagens-vigilancias', async (req, res) => {
 app.get('/api/configuracoes/email', async (req, res) => {
   try {
     const config = await obterConfiguracaoEmail();
-    res.json({ from: config.from, hasApiKey: config.hasApiKey, enabled: config.enabled });
+    res.json({ host: config.host, port: config.port, secure: config.secure, user: config.user, from: config.from, hasPassword: config.hasPassword, enabled: config.enabled });
   } catch (erro) {
     res.status(503).json({ erro: erro.message });
   }
 });
 
 app.put('/api/configuracoes/email', async (req, res) => {
-  const { from, apiKey } = req.body || {};
+  const { host, port, secure, user, from, password } = req.body || {};
+  const hostLimpo = String(host || '').trim();
+  const userLimpo = String(user || '').trim();
   const fromLimpo = String(from || '').trim();
-  if (!fromLimpo) return res.status(400).json({ erro: 'Indique o endereço do remetente aprovado no Resend.' });
-  if (apiKey !== undefined && typeof apiKey !== 'string') {
-    return res.status(400).json({ erro: 'A API key deve ser texto.' });
+  const porta = Number(port);
+  if (!hostLimpo || !userLimpo || !fromLimpo || !Number.isInteger(porta) || porta < 1 || porta > 65535 || typeof secure !== 'boolean') {
+    return res.status(400).json({ erro: 'Preencha servidor, porta, utilizador, remetente e segurança da ligação.' });
+  }
+  if (password !== undefined && typeof password !== 'string') {
+    return res.status(400).json({ erro: 'A palavra-passe deve ser texto.' });
   }
 
   try {
-    const atualResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'resend'");
-    const legadoResult = atualResult.rows[0] ? null : await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+    const atualResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+    const legadoResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'resend'");
     const atual = atualResult.rows[0]?.setting_value
       ? JSON.parse(atualResult.rows[0].setting_value)
       : legadoResult?.rows[0]?.setting_value ? JSON.parse(legadoResult.rows[0].setting_value) : {};
-    const novaApiKey = String(apiKey || '').trim();
-    let apiKeyCifrada = atual.apiKey || '';
-    if (novaApiKey) apiKeyCifrada = cifrarSegredoEmail(novaApiKey);
-    if (!apiKeyCifrada && !process.env.RESEND_API_KEY) {
-      return res.status(400).json({ erro: 'Introduza a API key do Resend para guardar a configuração.' });
+    const estadoAtivo = legadoResult.rows[0]?.setting_value
+      ? JSON.parse(legadoResult.rows[0].setting_value).enabled !== false
+      : atual.enabled !== false;
+    const novaPalavraPasse = String(password || '').trim();
+    let passwordCifrada = atual.password || '';
+    if (novaPalavraPasse) passwordCifrada = cifrarSegredoEmail(novaPalavraPasse);
+    if (!passwordCifrada && !process.env.SMTP_PASS) {
+      return res.status(400).json({ erro: 'Introduza a palavra-passe SMTP para guardar a configuração.' });
     }
-    const valor = JSON.stringify({ from: fromLimpo, apiKey: apiKeyCifrada, enabled: atual.enabled !== false });
+    const valor = JSON.stringify({ host: hostLimpo, port: porta, secure, user: userLimpo, from: fromLimpo, password: passwordCifrada, enabled: estadoAtivo });
     await db.execute({
-      sql: `INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('resend', ?, CURRENT_TIMESTAMP)
+      sql: `INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('smtp', ?, CURRENT_TIMESTAMP)
         ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = CURRENT_TIMESTAMP`,
       args: [valor]
     });
-    res.json({ sucesso: true, from: fromLimpo, hasApiKey: Boolean(apiKeyCifrada || process.env.RESEND_API_KEY), enabled: atual.enabled !== false });
+    res.json({ sucesso: true, host: hostLimpo, port: porta, secure, user: userLimpo, from: fromLimpo, hasPassword: Boolean(passwordCifrada || process.env.SMTP_PASS), enabled: estadoAtivo });
   } catch (erro) {
     res.status(503).json({ erro: erro.message });
   }
@@ -1078,17 +1091,33 @@ app.patch('/api/configuracoes/email/estado', async (req, res) => {
     return res.status(400).json({ erro: 'Indique se o envio deve ficar ativo ou desativado.' });
   }
   try {
-    const atualResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'resend'");
-    const legadoResult = atualResult.rows[0] ? null : await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+    const atualResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'smtp'");
+    const legadoResult = await db.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'resend'");
     const atual = atualResult.rows[0]?.setting_value
       ? JSON.parse(atualResult.rows[0].setting_value)
       : legadoResult?.rows[0]?.setting_value ? JSON.parse(legadoResult.rows[0].setting_value) : {};
-    const valor = JSON.stringify({ from: atual.from || '', apiKey: atual.apiKey || '', enabled: req.body.enabled });
+    const valor = JSON.stringify({
+      host: atual.host || process.env.SMTP_HOST || '',
+      port: atual.port || Number(process.env.SMTP_PORT || 587),
+      secure: atual.secure !== undefined ? Boolean(atual.secure) : String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
+      user: atual.user || process.env.SMTP_USER || '',
+      from: atual.from || process.env.SMTP_FROM || process.env.SMTP_USER || '',
+      password: atual.password || '',
+      enabled: req.body.enabled
+    });
     await db.execute({
-      sql: `INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('resend', ?, CURRENT_TIMESTAMP)
+      sql: `INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('smtp', ?, CURRENT_TIMESTAMP)
         ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = CURRENT_TIMESTAMP`,
       args: [valor]
     });
+    if (legadoResult.rows[0]?.setting_value) {
+      const legado = JSON.parse(legadoResult.rows[0].setting_value);
+      legado.enabled = req.body.enabled;
+      await db.execute({
+        sql: `UPDATE app_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = 'resend'`,
+        args: [JSON.stringify(legado)]
+      });
+    }
     res.json({ enabled: req.body.enabled });
   } catch (erro) {
     res.status(503).json({ erro: erro.message });
@@ -1096,26 +1125,26 @@ app.patch('/api/configuracoes/email/estado', async (req, res) => {
 });
 
 app.post('/api/configuracoes/email/testar', async (req, res) => {
+  let transporter;
   try {
     const config = await obterConfiguracaoEmail();
-    const destinatarioTeste = String(req.body?.testTo || '').trim();
-    if (!config.from || !config.apiKey || !destinatarioTeste || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destinatarioTeste)) {
-      return res.status(400).json({ erro: 'Indique um destinatário de teste válido e guarde o remetente e a API key do Resend.' });
+    if (!config.host || !config.user || !config.from || !config.password) {
+      return res.status(400).json({ erro: 'Guarde a configuração SMTP completa antes de testar.' });
     }
     if (!config.enabled) {
-      return res.status(409).json({ erro: 'O envio de emails está desativado. Ative-o antes de enviar o email de teste.' });
+      return res.status(409).json({ erro: 'O envio de emails está desativado. Ative-o antes de testar a ligação.' });
     }
-    const resend = new Resend(config.apiKey);
-    const { error } = await resend.emails.send({
-      from: config.from,
-      to: [destinatarioTeste],
-      subject: 'Teste de configuração de email',
-      text: 'Este email confirma que a configuração do Resend está a funcionar.'
+    transporter = nodemailer.createTransport({
+      host: config.host, port: config.port, secure: config.secure,
+      auth: { user: config.user, pass: config.password },
+      connectionTimeout: 15000, greetingTimeout: 10000, socketTimeout: 20000
     });
-    if (error) return res.status(400).json({ erro: `O Resend não conseguiu enviar o email de teste: ${error.message}` });
-    res.json({ sucesso: true, mensagem: `Email de teste enviado para ${destinatarioTeste}.` });
+    await transporter.verify();
+    res.json({ sucesso: true, mensagem: 'Ligação SMTP estabelecida com sucesso.' });
   } catch (erro) {
-    res.status(400).json({ erro: `Não foi possível enviar o email de teste: ${erro.message}` });
+    res.status(400).json({ erro: `Não foi possível estabelecer a ligação SMTP: ${erro.message}` });
+  } finally {
+    if (transporter) transporter.close();
   }
 });
 app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
@@ -1127,16 +1156,16 @@ app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
     return res.status(400).json({ erro: 'Indique um dia ou intervalo de datas válido para o envio.' });
   }
 
-  let resendConfig;
+  let smtpConfig;
   try {
-    resendConfig = await obterConfiguracaoEmail();
+    smtpConfig = await obterConfiguracaoEmail();
   } catch (erro) {
     return res.status(503).json({ erro: erro.message });
   }
-  if (!resendConfig.from || !resendConfig.apiKey) {
-    return res.status(503).json({ erro: 'Configure a API key e o remetente do Resend na área Configurações de email.' });
+  if (!smtpConfig.host || !smtpConfig.from || !smtpConfig.user || !smtpConfig.password) {
+    return res.status(503).json({ erro: 'Configure o servidor SMTP na área Configurações de email.' });
   }
-  if (!resendConfig.enabled) {
+  if (!smtpConfig.enabled) {
     return res.status(409).json({ erro: 'O envio de emails está desativado. Ative-o nas Configurações de email.' });
   }
   const filtroData = periodo === 'dia' ? 'AND e.data = ?' : periodo === 'intervalo' ? 'AND e.data BETWEEN ? AND ?' : '';
@@ -1179,7 +1208,15 @@ app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
   const escapar = valor => String(valor ?? '').replace(/[&<>"']/g, caracter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[caracter]);
   const dataPt = valor => valor ? valor.split('-').reverse().join('/') : '';
   const periodoLabel = periodo === 'dia' ? dataPt(data) : periodo === 'intervalo' ? `${dataPt(dataInicio)} a ${dataPt(dataFim)}` : 'todos os dias';
-  const resend = new Resend(resendConfig.apiKey);
+  const transporter = nodemailer.createTransport({
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.secure,
+    auth: { user: smtpConfig.user, pass: smtpConfig.password },
+    connectionTimeout: 15000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000
+  });
   const enviados = [];
   const falhas = [];
 
@@ -1191,20 +1228,20 @@ app.post('/api/listagens-vigilancias/enviar-email', async (req, res) => {
     }).join('');
     const texto = professor.vigilancias.map(v => `${dataPt(v.data)} | ${v.exame_codigo} — ${v.exame_disciplina} | ${v.hora_inicio}${v.hora_fim ? `–${v.hora_fim}` : ''} | Sala ${v.sala_nome} | ${v.tipo === 'suplente' ? 'Suplente' : 'Vigilante'}`).join('\n');
     try {
-      const { error } = await resend.emails.send({
-        from: resendConfig.from,
-        to: [professor.email],
+      await transporter.sendMail({
+        from: smtpConfig.from,
+        to: professor.email,
         subject: `Serviço de vigilâncias — ${periodoLabel}`,
         text: `Olá ${professor.professor},\n\nSegue o serviço de vigilâncias que lhe foi atribuído (${periodoLabel}):\n\n${texto}\n\nCom os melhores cumprimentos,\nEscola Secundária D. João II`,
         html: `<div style="font-family:Arial,sans-serif;color:#1f2937;max-width:900px;margin:auto"><h2>Serviço de vigilâncias</h2><p>Olá ${escapar(professor.professor)},</p><p>Segue o serviço de vigilâncias que lhe foi atribuído: <strong>${escapar(periodoLabel)}</strong>.</p><table style="border-collapse:collapse;width:100%"><thead><tr>${['Data', 'Exame', 'Horário', 'Sala', 'Função'].map(t => `<th style="padding:8px;border:1px solid #cfd8e3;background:#f3f5f9;text-align:left">${t}</th>`).join('')}</tr></thead><tbody>${linhas}</tbody></table><p>Com os melhores cumprimentos,<br>Escola Secundária D. João II</p></div>`
       });
-      if (error) throw new Error(error.message);
       enviados.push(professor.professor);
     } catch (erro) {
       console.error(`Falha no envio do serviço para ${professor.professor}:`, erro.message);
       falhas.push(professor.professor);
     }
   }
+  transporter.close();
   res.json({ enviados: enviados.length, semEmail: professores.length - comEmail.length, falhas: falhas.length, destinatarios: enviados, destinatariosComFalha: falhas });
 });
 
