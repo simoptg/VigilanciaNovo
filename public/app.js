@@ -787,8 +787,7 @@ document.getElementById('form-exame').addEventListener('submit', async (e) => {
     });
     mostrarToast('Exame adicionado com sucesso!', 'sucesso');
     e.target.reset();
-    carregarExames();
-    carregarEstatisticas();
+    await Promise.all([carregarExames(), carregarEstatisticas()]);
   } catch (erro) {
     mostrarToast(erro.message, 'erro');
   }
