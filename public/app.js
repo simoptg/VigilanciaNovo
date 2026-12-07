@@ -780,18 +780,56 @@ document.getElementById('form-exame').addEventListener('submit', async (e) => {
   };
 
   try {
-    await api('/api/exames', {
+    const resposta = await api('/api/exames', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(exame)
     });
+    const exameCriado = resposta.exame || {
+      ...exame,
+      id: resposta.id,
+      ee: exame.ee ? '✓' : '',
+      sp: exame.sp ? '✓' : '',
+      ne: exame.ne ? '✓' : ''
+    };
+    examesData = [...examesData, exameCriado].sort((a, b) =>
+      a.data.localeCompare(b.data) || a.hora_inicio.localeCompare(b.hora_inicio)
+    );
+    renderizarTabelaExames(examesData);
     mostrarToast('Exame adicionado com sucesso!', 'sucesso');
     e.target.reset();
-    await Promise.all([carregarExames(), carregarEstatisticas()]);
+    carregarEstatisticas();
   } catch (erro) {
     mostrarToast(erro.message, 'erro');
   }
 });
+
+function renderizarTabelaExames(exames) {
+  document.getElementById('btn-imprimir-exames-listagem').disabled = exames.length === 0;
+  const tbody = document.getElementById('tabela-exames');
+  if (exames.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#999;">Nenhum exame registado.</td></tr>';
+  } else {
+    tbody.innerHTML = exames.map(ex => `
+      <tr>
+        <td>${escaparHtml(ex.codigo)}</td>
+        <td>${escaparHtml(ex.disciplina)}</td>
+        <td>${ex.numero_grupo}</td>
+        <td>${ex.fase}Âª Fase</td>
+        <td>${ex.ee ? 'âœ•' : ''}</td>
+        <td>${ex.sp ? 'âœ•' : ''}</td>
+        <td>${ex.ne ? 'âœ•' : ''}</td>
+        <td>${formatarData(ex.data)}</td>
+        <td>${ex.hora_inicio}</td>
+        <td>
+          <button class="btn-secondary btn-small" onclick="abrirModalEditarExame(${ex.id})">âœï¸</button>
+          <button class="btn-danger btn-small" onclick="apagarExame(${ex.id})">ðŸ—‘ï¸</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+  atualizarSelectExames(exames);
+}
 
 async function carregarExames() {
   try {
