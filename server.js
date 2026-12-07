@@ -293,7 +293,7 @@ app.post('/api/professores', async (req, res) => {
     [nome.trim(), numero_grupo, disciplina.trim(), cargoId || null, emailNormalizado || null, disponivelNormalizado, indisponibilidadesNormalizadas]
   );
 
-  res.json({ sucesso: true, id: resultado.lastInsertRowid });
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
 });
 
 // Listar professores
@@ -389,7 +389,7 @@ app.post('/api/exames', async (req, res) => {
     [codigo, disciplina, numero_grupo, fase, data, hora_inicio, hora_fim || '', ee ? '✕' : '', sp ? '✕' : '', ne ? '✕' : '']
   );
 
-  res.json({ sucesso: true, id: resultado.lastInsertRowid });
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
 });
 
 // Listar exames
@@ -423,7 +423,7 @@ app.post('/api/cargos', async (req, res) => {
     return res.status(400).json({ erro: 'Nome e ordem numérica positiva são obrigatórios.' });
   }
   const resultado = await db.execute('INSERT INTO cargos (nome, ordem) VALUES (?, ?)', [nome, ordem]);
-  res.json({ sucesso: true, id: resultado.lastInsertRowid });
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
 });
 
 app.put('/api/cargos/reordenar', async (req, res) => {
@@ -597,7 +597,7 @@ app.post('/api/salas', async (req, res) => {
   }
 
   const resultado = await db.execute('INSERT INTO salas (nome, capacidade) VALUES (?, ?)', [nome, capacidade]);
-  res.json({ sucesso: true, id: resultado.lastInsertRowid });
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
 });
 
 // Listar salas
@@ -658,7 +658,7 @@ app.post('/api/exames/:exameId/salas', async (req, res) => {
   }
 
   const resultado = await db.execute('INSERT INTO exame_salas (exame_id, sala_id) VALUES (?, ?)', [req.params.exameId, salaId]);
-  res.json({ sucesso: true, id: resultado.lastInsertRowid });
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
 });
 
 // Listar salas de um exame
@@ -1117,7 +1117,7 @@ app.post('/api/exames/:exameId/vigilancias', async (req, res) => {
     [exameSalaId, professorId, tipo]
   );
 
-  res.json({ sucesso: true, id: resultado.lastInsertRowid });
+  res.json({ sucesso: true, id: Number(resultado.lastInsertRowid) });
 });
 
 // Editar vigilância manualmente
