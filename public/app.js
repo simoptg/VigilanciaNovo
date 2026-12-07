@@ -815,15 +815,15 @@ function renderizarTabelaExames(exames) {
         <td>${escaparHtml(ex.codigo)}</td>
         <td>${escaparHtml(ex.disciplina)}</td>
         <td>${ex.numero_grupo}</td>
-        <td>${ex.fase}Âª Fase</td>
-        <td>${ex.ee ? 'âœ•' : ''}</td>
-        <td>${ex.sp ? 'âœ•' : ''}</td>
-        <td>${ex.ne ? 'âœ•' : ''}</td>
+        <td>${ex.fase}\u00AA Fase</td>
+        <td>${ex.ee ? '\u2715' : ''}</td>
+        <td>${ex.sp ? '\u2715' : ''}</td>
+        <td>${ex.ne ? '\u2715' : ''}</td>
         <td>${formatarData(ex.data)}</td>
         <td>${ex.hora_inicio}</td>
         <td>
-          <button class="btn-secondary btn-small" onclick="abrirModalEditarExame(${ex.id})">âœï¸</button>
-          <button class="btn-danger btn-small" onclick="apagarExame(${ex.id})">ðŸ—‘ï¸</button>
+          <button class="btn-secondary btn-small" onclick="abrirModalEditarExame(${ex.id})">\u270F\uFE0F</button>
+          <button class="btn-danger btn-small" onclick="apagarExame(${ex.id})">\u{1F5D1}\uFE0F</button>
         </td>
       </tr>
     `).join('');
@@ -850,15 +850,15 @@ async function carregarExames() {
         <td>${ex.codigo}</td>
         <td>${ex.disciplina}</td>
         <td>${ex.numero_grupo}</td>
-        <td>${ex.fase}ª Fase</td>
-        <td>${ex.ee ? '✕' : ''}</td>
-        <td>${ex.sp ? '✕' : ''}</td>
-        <td>${ex.ne ? '✕' : ''}</td>
+        <td>${ex.fase}\u00AA Fase</td>
+        <td>${ex.ee ? '\u2715' : ''}</td>
+        <td>${ex.sp ? '\u2715' : ''}</td>
+        <td>${ex.ne ? '\u2715' : ''}</td>
         <td>${formatarData(ex.data)}</td>
         <td>${ex.hora_inicio}</td>
         <td>
-          <button class="btn-secondary btn-small" onclick="abrirModalEditarExame(${ex.id})">✏️</button>
-          <button class="btn-danger btn-small" onclick="apagarExame(${ex.id})">🗑️</button>
+          <button class="btn-secondary btn-small" onclick="abrirModalEditarExame(${ex.id})">\u270F\uFE0F</button>
+          <button class="btn-danger btn-small" onclick="apagarExame(${ex.id})">\u{1F5D1}\uFE0F</button>
         </td>
       `;
       tbody.appendChild(tr);
@@ -1161,12 +1161,12 @@ function atualizarSelectExames(exames) {
 
   const opcoes = exames.map(ex => {
     const opcoesAtivas = [
-      ex.ee && 'EE ✕',
-      ex.sp && 'SP ✕',
-      ex.ne && 'NE ✕'
+      ex.ee && 'EE \u2715',
+      ex.sp && 'SP \u2715',
+      ex.ne && 'NE \u2715'
     ].filter(Boolean);
-    const sufixo = opcoesAtivas.length ? ` — ${opcoesAtivas.join(', ')}` : '';
-    return `<option value="${ex.id}">${ex.codigo} — ${ex.disciplina} (${ex.fase}ª Fase, ${formatarData(ex.data)})${sufixo}</option>`;
+    const sufixo = opcoesAtivas.length ? ` \u2014 ${opcoesAtivas.join(', ')}` : '';
+    return `<option value="${ex.id}">${ex.codigo} \u2014 ${ex.disciplina} (${ex.fase}\u00AA Fase, ${formatarData(ex.data)})${sufixo}</option>`;
   }).join('');
 
   selectAtribuicao.innerHTML = '<option value="">— Selecionar exame —</option>' + opcoes;
